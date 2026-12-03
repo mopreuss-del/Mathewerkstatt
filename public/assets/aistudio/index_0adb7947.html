@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f7f6f2" />
+    <meta name="description" content="Mathematik üben, verstehen und den eigenen Fortschritt sehen." />
+    <title>Mathewerkstatt — Mathematik, die klickt</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <button class="icon-button menu-toggle" id="menuToggle" aria-label="Themenmenü öffnen">☰</button>
+      <a class="brand" href="#start" aria-label="Mathewerkstatt Startseite">
+        <span class="brand-mark" aria-hidden="true">m</span>
+        <span class="brand-name">mathe<span>werkstatt</span></span>
+      </a>
+      <div class="topbar-search">
+        <span aria-hidden="true">⌕</span>
+        <input id="topicSearch" type="search" placeholder="Thema oder Aufgabe suchen …" aria-label="Thema oder Aufgabe suchen" />
+        <kbd>⌘ K</kbd>
+      </div>
+      <button class="streak-pill" id="streakPill" title="Dein Lernlauf"><span aria-hidden="true">✦</span> <strong id="streakValue">3 Tage</strong></button>
+      <button class="avatar-button" aria-label="Profil">L</button>
+    </header>
+
+    <div class="app-layout">
+      <aside class="sidebar" id="sidebar" aria-label="Mathematikthemen">
+        <div class="sidebar-heading">
+          <span class="eyebrow">DEIN LERNRAUM</span>
+          <button class="icon-button tiny" id="collapseNav" aria-label="Themenmenü einklappen">‹</button>
+        </div>
+        <button class="home-link active" id="homeLink"><span class="nav-icon">⌂</span> Übersicht</button>
+        <div class="nav-section-label">THEMEN</div>
+        <nav id="topicNav" class="topic-nav"></nav>
+        <div class="sidebar-bottom">
+          <div class="help-card">
+            <span class="help-spark">✳</span>
+            <strong>Mathe-Moment?</strong>
+            <p>Schau in die Formelsammlung oder hol dir einen Tipp.</p>
+            <button id="openFormulasSide" class="text-button">Formeln ansehen <span>↗</span></button>
+          </div>
+          <button class="side-footer"><span>⚙</span> Einstellungen</button>
+        </div>
+      </aside>
+
+      <main class="main-content" id="mainContent">
+        <div class="mobile-crumb"><span>Mathematik</span><span>›</span><strong id="mobileTopic">Bruch</strong></div>
+        <section class="welcome-row" id="welcomeRow">
+          <div>
+            <div class="breadcrumb"><span>Dein Lernraum</span><span>›</span><span>Mathematik</span></div>
+            <h1>Mathe, Schritt für Schritt.</h1>
+            <p class="welcome-copy">Such dir ein Thema aus und finde deinen nächsten Aha-Moment.</p>
+          </div>
+          <div class="welcome-doodle" aria-hidden="true"><span>⅓</span><span>+</span><span>½</span><i></i></div>
+        </section>
+
+        <section class="dashboard" id="dashboard">
+          <article class="continue-card">
+            <div class="continue-copy">
+              <span class="pill-label"><span class="dot"></span> WEITERLERNEN</span>
+              <h2>Brüche verstehen</h2>
+              <p>Bruchregeln · 7 kurze Aufgaben</p>
+              <button class="primary-button" id="continueButton">Weiter üben <span>→</span></button>
+            </div>
+            <div class="fraction-art" aria-hidden="true"><div class="fraction-card"><b>3</b><i></i><b>4</b></div><div class="mini-plus">+</div><div class="fraction-card small-frac"><b>1</b><i></i><b>8</b></div><div class="result-bubble">⅞</div></div>
+            <div class="continue-progress"><span>Dein Fortschritt</span><strong id="continueProgressLabel">2 von 7</strong><div class="progress-track"><i id="continueProgressBar"></i></div></div>
+          </article>
+
+          <div class="stats-row">
+            <article class="stat-card"><span class="stat-icon lavender">✦</span><div><strong id="statPoints">120</strong><span>Lernpunkte</span></div><small>+12 diese Woche</small></article>
+            <article class="stat-card"><span class="stat-icon mint">✓</span><div><strong id="statTasks">18</strong><span>Aufgaben gelöst</span></div><small>Du bist dran!</small></article>
+            <article class="stat-card"><span class="stat-icon apricot">◷</span><div><strong>24 min</strong><span>Lernzeit diese Woche</span></div><small>Fast dein Ziel</small></article>
+          </div>
+
+          <div class="section-heading">
+            <div><span class="eyebrow">FIND DEIN THEMA</span><h2>Was möchtest du üben?</h2></div>
+            <button id="allTopicsButton" class="text-button">Alle Themen <span>→</span></button>
+          </div>
+          <div class="subject-grid" id="subjectGrid"></div>
+          <div class="search-empty" id="searchEmpty" hidden>Kein Thema gefunden. Versuch es mit einem anderen Suchbegriff.</div>
+        </section>
+
+        <section class="lesson-view" id="lessonView" hidden>
+          <div class="breadcrumb"><button id="backToHome">Mathematik</button><span>›</span><span id="lessonCategoryCrumb">Bruch</span><span>›</span><strong id="lessonCrumb">Bruchregeln</strong></div>
+          <div class="lesson-header">
+            <div><span class="eyebrow" id="lessonEyebrow">BRUCH · GRUNDLAGEN</span><h1 id="lessonTitle">Bruchregeln</h1><p id="lessonDescription">Mach dich mit Brüchen sicher — ein Schritt nach dem anderen.</p></div>
+            <button class="icon-button bookmark-button" id="bookmarkButton" aria-label="Thema merken">☆</button>
+          </div>
+          <div class="lesson-meta"><span><b>◷</b> ca. 10 min</span><span><b>▤</b> <span id="lessonTaskCount">7 Aufgaben</span></span><span><b>◉</b> Grundlagen</span><button id="openFormulaLesson" class="formula-shortcut">∑ Formeln</button></div>
+
+          <div class="topic-controls" aria-label="Aufgabensteuerung">
+            <label>Aufgaben <select id="taskLimit"><option value="7">Alle 7</option><option value="3">3 Aufgaben</option><option value="1">1 Aufgabe</option></select></label>
+            <div class="jump-control"><span>Nr.</span><input id="taskJumpInput" type="number" min="1" max="7" value="1" aria-label="Aufgabennummer" /><button id="taskJumpButton">Los</button></div>
+            <button id="showAllTasks" class="control-link">Weniger Aufgaben anzeigen</button>
+            <button id="toggleEvaluation" class="control-link">Auswertung einblenden</button>
+            <span class="task-summary" id="taskSummary">0 von 7 ausgewertet</span>
+          </div>
+          <div class="evaluation-panel" id="evaluationPanel" hidden></div>
+          <section class="exercise-list" id="exerciseList" aria-label="Aufgaben"></section>
+
+          <article class="concept-card"><div class="concept-icon">↗</div><div><span class="eyebrow">KURZ ERKLÄRT</span><h3 id="conceptTitle">Brüche gleichnamig machen</h3><p id="conceptText">Beim Addieren brauchst du denselben Nenner. Erweitere <strong>¾</strong> mit 2: Dann wird daraus <strong>6/8</strong>. Jetzt kannst du die Zähler addieren: <strong>6/8 + 1/8 = 7/8</strong>.</p></div><button class="concept-toggle" id="conceptToggle" aria-label="Erklärung ein- oder ausblenden">⌃</button></article>
+        </section>
+        <footer class="page-footer"><span>Mathewerkstatt <span class="footer-dot">•</span> Lernen darf leicht sein.</span><div><a href="#barrierefreiheit">Barrierefreiheit</a><a href="#impressum">Impressum</a><a href="#datenschutz">Datenschutz</a></div></footer>
+      </main>
+
+      <aside class="right-rail" aria-label="Lernstand und Werkzeuge">
+        <div class="rail-heading"><span class="eyebrow">DEIN ÜBERBLICK</span><button class="icon-button tiny" aria-label="Weitere Optionen">···</button></div>
+        <article class="weekly-card"><div class="weekly-title"><strong>Diese Woche</strong><span class="week-date">KW 46</span></div><div class="week-days"><div><span>M</span><i class="day-done">✓</i></div><div><span>D</span><i class="day-done">✓</i></div><div><span>M</span><i class="day-today">•</i></div><div><span>D</span><i></i></div><div><span>F</span><i></i></div><div><span>S</span><i></i></div><div><span>S</span><i></i></div></div><p><b>3 Tage</b> in Folge gelernt — bleib dran!</p></article>
+        <article class="goal-card"><div class="goal-top"><span class="eyebrow">WOCHENZIEL</span><span>3/5</span></div><div class="goal-meter"><div><strong>3</strong><small>/ 5</small></div><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="meter-bg" cx="50" cy="50" r="42"></circle><circle class="meter-fill" cx="50" cy="50" r="42"></circle></svg></div><p>Noch 2 Lerneinheiten bis zum Ziel.</p><button class="text-button" id="goalButton">Ziel anpassen <span>→</span></button></article>
+        <div class="rail-divider"></div>
+        <div class="rail-heading"><span class="eyebrow">SCHNELLE HILFEN</span></div>
+        <button class="tool-card" id="openFormulaTool"><span class="tool-icon formula-icon">∑</span><span><b>Formelsammlung</b><small>Wichtige Regeln auf einen Blick</small></span><span class="tool-arrow">↗</span></button>
+        <button class="tool-card" id="openCalculator"><span class="tool-icon calc-icon">⌗</span><span><b>Rechenzeile</b><small>Rechne schnell etwas nach</small></span><span class="tool-arrow">↗</span></button>
+        <article class="quote-card"><div class="quote-mark">“</div><p>Jeder Rechenweg beginnt mit einem ersten Schritt.</p><span>DEIN MATHE-MOMENT</span></article>
+      </aside>
+    </div>
+
+    <div class="modal-backdrop" id="modalBackdrop" hidden>
+      <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-heading"><div><span class="eyebrow" id="modalEyebrow">SCHNELLE HILFE</span><h2 id="modalTitle">Formelsammlung</h2></div><button class="icon-button" id="closeModal" aria-label="Schließen">×</button></div>
+        <div id="modalContent"></div>
+      </section>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

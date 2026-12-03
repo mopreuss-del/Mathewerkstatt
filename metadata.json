@@ -1,0 +1,6 @@
+{
+  "name": "Mathewerkstatt",
+  "description": "Mathematik üben, verstehen und den eigenen Lernfortschritt sicher im eigenen Benutzerprofil speichern.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

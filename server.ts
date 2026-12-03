@@ -1,0 +1,469 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import express from 'express';
+import type {NextFunction, Request, Response} from 'express';
+
+interface LearningProgress {
+  solved: number;
+  points: number;
+  weeklyGoal: number;
+  streakDays: number;
+  bookmarks: string[];
+  topicProgress: Record<string, number>;
+}
+
+interface StoredUser {
+  id: string;
+  username: string;
+  usernameLower: string;
+  displayName: string;
+  passwordHash: string;
+  createdAt: string;
+  progress: LearningProgress;
+}
+
+interface UserStore {
+  users: StoredUser[];
+}
+
+interface TokenPayload {
+  jti: string;
+  sub: string;
+  username: string;
+  exp: number;
+}
+
+interface AuthenticatedRequest extends Request {
+  auth?: TokenPayload;
+}
+
+const PORT = 3000;
+const DATA_DIR = path.resolve(process.cwd(), '.data');
+const STORE_PATH = path.resolve(DATA_DIR, 'users.json');
+const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
+const USERNAME_REGEX = /^[a-zA-Z0-9_.-]{3,24}$/;
+const SLUG_REGEX = /^[a-z0-9-]{1,80}$/;
+
+// Read SESSION_SECRET from env or generate an ephemeral strong key in memory
+const SESSION_SECRET =
+  process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 32
+    ? process.env.SESSION_SECRET
+    : crypto.randomBytes(32).toString('hex');
+
+const revokedTokens = new Map<string, number>();
+const authAttempts = new Map<string, number[]>();
+let writeChain: Promise<void> = Promise.resolve();
+
+function defaultProgress(): LearningProgress {
+  return {
+    solved: 0,
+    points: 0,
+    weeklyGoal: 5,
+    streakDays: 1,
+    bookmarks: [],
+    topicProgress: {},
+  };
+}
+
+function sanitizeDisplayName(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') {
+    return fallback;
+  }
+  const cleaned = raw.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 32);
+  return cleaned || fallback;
+}
+
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return fallback;
+  }
+  return Math.min(max, Math.max(min, Math.trunc(value)));
+}
+
+function sanitizeProgress(raw: unknown, current: LearningProgress): LearningProgress {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return current;
+  }
+  const input = raw as Record<string, unknown>;
+  const solved = clampInt(input.solved, 0, 100000, current.solved);
+  const points = clampInt(input.points, 0, 1000000, current.points);
+  const weeklyGoal = clampInt(input.weeklyGoal, 1, 20, current.weeklyGoal);
+  const streakDays = clampInt(input.streakDays, 0, 3650, current.streakDays);
+
+  let bookmarks = current.bookmarks;
+  if (Array.isArray(input.bookmarks)) {
+    const valid = new Set<string>();
+    for (const item of input.bookmarks) {
+      if (typeof item === 'string' && SLUG_REGEX.test(item)) {
+        valid.add(item);
+        if (valid.size >= 120) break;
+      }
+    }
+    bookmarks = Array.from(valid);
+  }
+
+  let topicProgress = current.topicProgress;
+  if (input.topicProgress && typeof input.topicProgress === 'object' && !Array.isArray(input.topicProgress)) {
+    const nextTopics: Record<string, number> = {};
+    const entries = Object.entries(input.topicProgress as Record<string, unknown>).slice(0, 120);
+    for (const [key, val] of entries) {
+      if (SLUG_REGEX.test(key)) {
+        nextTopics[key] = clampInt(val, 0, 500, 0);
+      }
+    }
+    topicProgress = nextTopics;
+  }
+
+  return {solved, points, weeklyGoal, streakDays, bookmarks, topicProgress};
+}
+
+async function ensureStoreFile(): Promise<void> {
+  await fs.mkdir(DATA_DIR, {recursive: true, mode: 0o700});
+  try {
+    await fs.access(STORE_PATH);
+  } catch {
+    const initial: UserStore = {users: []};
+    await fs.writeFile(STORE_PATH, JSON.stringify(initial, null, 2), {encoding: 'utf8', mode: 0o600});
+  }
+}
+
+async function readStore(): Promise<UserStore> {
+  await ensureStoreFile();
+  try {
+    const raw = await fs.readFile(STORE_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as UserStore;
+    if (!parsed || !Array.isArray(parsed.users)) {
+      return {users: []};
+    }
+    return parsed;
+  } catch {
+    return {users: []};
+  }
+}
+
+function mutateStore<T>(mutator: (store: UserStore) => Promise<T> | T): Promise<T> {
+  const next = writeChain.then(async () => {
+    const store = await readStore();
+    const result = await mutator(store);
+    const tmpPath = path.resolve(DATA_DIR, `users.${crypto.randomUUID()}.tmp`);
+    if (!tmpPath.startsWith(DATA_DIR + path.sep)) {
+      throw new Error('Invalid store path');
+    }
+    await fs.writeFile(tmpPath, JSON.stringify(store, null, 2), {encoding: 'utf8', mode: 0o600});
+    await fs.rename(tmpPath, STORE_PATH);
+    return result;
+  });
+  writeChain = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
+
+function hashPassword(password: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const salt = crypto.randomBytes(16).toString('hex');
+    crypto.scrypt(password, salt, 64, {N: 16384, r: 8, p: 1}, (err, derivedKey) => {
+      if (err) {
+        reject(err);
+        return;
+      }
+      resolve(`${salt}:${derivedKey.toString('hex')}`);
+    });
+  });
+}
+
+function verifyPassword(password: string, storedHash: string): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    const parts = storedHash.split(':');
+    if (parts.length !== 2) {
+      resolve(false);
+      return;
+    }
+    const [salt, keyHex] = parts;
+    const expected = Buffer.from(keyHex, 'hex');
+    crypto.scrypt(password, salt, 64, {N: 16384, r: 8, p: 1}, (err, derivedKey) => {
+      if (err) {
+        reject(err);
+        return;
+      }
+      if (derivedKey.length !== expected.length) {
+        resolve(false);
+        return;
+      }
+      resolve(crypto.timingSafeEqual(derivedKey, expected));
+    });
+  });
+}
+
+function signToken(user: StoredUser): string {
+  const payload: TokenPayload = {
+    jti: crypto.randomUUID(),
+    sub: user.id,
+    username: user.username,
+    exp: Date.now() + SESSION_TTL_MS,
+  };
+  const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const signature = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(encodedPayload)
+    .digest('base64url');
+  return `${encodedPayload}.${signature}`;
+}
+
+function pruneRevokedTokens(): void {
+  const now = Date.now();
+  for (const [jti, exp] of revokedTokens.entries()) {
+    if (exp <= now) {
+      revokedTokens.delete(jti);
+    }
+  }
+}
+
+function verifyToken(token: string): TokenPayload | null {
+  const parts = token.split('.');
+  if (parts.length !== 2) {
+    return null;
+  }
+  const [encodedPayload, providedSig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(encodedPayload)
+    .digest('base64url');
+
+  const sigA = Buffer.from(providedSig, 'utf8');
+  const sigB = Buffer.from(expectedSig, 'utf8');
+  if (sigA.length !== sigB.length || !crypto.timingSafeEqual(sigA, sigB)) {
+    return null;
+  }
+
+  try {
+    const payload = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as TokenPayload;
+    if (!payload.sub || !payload.jti || typeof payload.exp !== 'number' || payload.exp <= Date.now()) {
+      return null;
+    }
+    pruneRevokedTokens();
+    if (revokedTokens.has(payload.jti)) {
+      return null;
+    }
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function rateLimitAuth(req: Request, res: Response, next: NextFunction): void {
+  const key = req.ip || 'unknown';
+  const now = Date.now();
+  const windowMs = 5 * 60 * 1000;
+  const recent = (authAttempts.get(key) || []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= 25) {
+    res.status(429).json({error: 'Zu viele Versuche. Bitte warte einen Moment und versuche es erneut.'});
+    return;
+  }
+  recent.push(now);
+  authAttempts.set(key, recent);
+  next();
+}
+
+function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    res.status(401).json({error: 'Anmeldung erforderlich.'});
+    return;
+  }
+  const token = authHeader.slice(7).trim();
+  const payload = verifyToken(token);
+  if (!payload) {
+    res.status(401).json({error: 'Sitzung abgelaufen oder ungültig. Bitte melde dich erneut an.'});
+    return;
+  }
+  req.auth = payload;
+  next();
+}
+
+function toPublicUser(user: StoredUser) {
+  return {
+    id: user.id,
+    username: user.username,
+    displayName: user.displayName,
+    createdAt: user.createdAt,
+    progress: user.progress,
+  };
+}
+
+async function startServer(): Promise<void> {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.use(express.json({limit: '32kb'}));
+
+  app.post('/api/auth/register', rateLimitAuth, async (req: Request, res: Response) => {
+    try {
+      const {username, password, displayName, initialProgress} = req.body ?? {};
+      if (typeof username !== 'string' || !USERNAME_REGEX.test(username.trim())) {
+        res.status(400).json({
+          error: 'Der Benutzername muss 3–24 Zeichen lang sein (Buchstaben, Zahlen, _, ., -).',
+        });
+        return;
+      }
+      if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
+        res.status(400).json({
+          error: 'Das Passwort muss mindestens 8 Zeichen lang sein.',
+        });
+        return;
+      }
+
+      const cleanUsername = username.trim();
+      const usernameLower = cleanUsername.toLowerCase();
+      const passwordHash = await hashPassword(password);
+      const baseProgress = defaultProgress();
+      const mergedProgress = sanitizeProgress(initialProgress, baseProgress);
+
+      const created = await mutateStore((store) => {
+        if (store.users.some((u) => u.usernameLower === usernameLower)) {
+          return null;
+        }
+        const user: StoredUser = {
+          id: crypto.randomUUID(),
+          username: cleanUsername,
+          usernameLower,
+          displayName: sanitizeDisplayName(displayName, cleanUsername),
+          passwordHash,
+          createdAt: new Date().toISOString(),
+          progress: mergedProgress,
+        };
+        store.users.push(user);
+        return user;
+      });
+
+      if (!created) {
+        res.status(409).json({error: 'Dieser Benutzername ist bereits vergeben.'});
+        return;
+      }
+
+      const token = signToken(created);
+      res.status(201).json({token, user: toPublicUser(created)});
+    } catch {
+      res.status(500).json({error: 'Konto konnte nicht erstellt werden. Bitte versuche es erneut.'});
+    }
+  });
+
+  app.post('/api/auth/login', rateLimitAuth, async (req: Request, res: Response) => {
+    try {
+      const {username, password} = req.body ?? {};
+      if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
+        res.status(400).json({error: 'Bitte gib Benutzername und Passwort ein.'});
+        return;
+      }
+      const usernameLower = username.trim().toLowerCase();
+      const store = await readStore();
+      const user = store.users.find((u) => u.usernameLower === usernameLower);
+
+      if (!user) {
+        // Perform dummy scrypt check to equalize response timing
+        await hashPassword(password);
+        res.status(401).json({error: 'Benutzername oder Passwort ist falsch.'});
+        return;
+      }
+
+      const valid = await verifyPassword(password, user.passwordHash);
+      if (!valid) {
+        res.status(401).json({error: 'Benutzername oder Passwort ist falsch.'});
+        return;
+      }
+
+      const token = signToken(user);
+      res.json({token, user: toPublicUser(user)});
+    } catch {
+      res.status(500).json({error: 'Anmeldung fehlgeschlagen. Bitte versuche es erneut.'});
+    }
+  });
+
+  app.post('/api/auth/logout', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    if (req.auth) {
+      revokedTokens.set(req.auth.jti, req.auth.exp);
+    }
+    res.json({ok: true});
+  });
+
+  app.get('/api/profile', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const store = await readStore();
+      const user = store.users.find((u) => u.id === req.auth?.sub);
+      if (!user) {
+        res.status(404).json({error: 'Benutzerprofil nicht gefunden.'});
+        return;
+      }
+      res.json({user: toPublicUser(user)});
+    } catch {
+      res.status(500).json({error: 'Profil konnte nicht geladen werden.'});
+    }
+  });
+
+  app.patch('/api/profile', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const {displayName, weeklyGoal} = req.body ?? {};
+      const updated = await mutateStore((store) => {
+        const user = store.users.find((u) => u.id === req.auth?.sub);
+        if (!user) return null;
+        if (displayName !== undefined) {
+          user.displayName = sanitizeDisplayName(displayName, user.username);
+        }
+        if (weeklyGoal !== undefined) {
+          user.progress.weeklyGoal = clampInt(weeklyGoal, 1, 20, user.progress.weeklyGoal);
+        }
+        return user;
+      });
+      if (!updated) {
+        res.status(404).json({error: 'Benutzerprofil nicht gefunden.'});
+        return;
+      }
+      res.json({user: toPublicUser(updated)});
+    } catch {
+      res.status(500).json({error: 'Profil konnte nicht aktualisiert werden.'});
+    }
+  });
+
+  app.patch('/api/profile/progress', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const updated = await mutateStore((store) => {
+        const user = store.users.find((u) => u.id === req.auth?.sub);
+        if (!user) return null;
+        user.progress = sanitizeProgress(req.body, user.progress);
+        return user;
+      });
+      if (!updated) {
+        res.status(404).json({error: 'Benutzerprofil nicht gefunden.'});
+        return;
+      }
+      res.json({user: toPublicUser(updated)});
+    } catch {
+      res.status(500).json({error: 'Lernfortschritt konnte nicht gespeichert werden.'});
+    }
+  });
+
+  if (process.env.NODE_ENV !== 'production') {
+    const {createServer: createViteServer} = await import('vite');
+    const vite = await createViteServer({
+      server: {middlewareMode: true},
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.resolve(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Mathewerkstatt running on http://localhost:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});
