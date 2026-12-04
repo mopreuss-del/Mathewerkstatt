@@ -21,7 +21,7 @@ export function TopBar({
   onStreakClick,
   searchInputRef,
 }: TopBarProps) {
-  const {user, isAuthenticated, progress} = useAuth();
+  const {user, isAuthenticated, streakStatus} = useAuth();
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -99,11 +99,16 @@ export function TopBar({
         <button
           type="button"
           onClick={onStreakClick}
-          title="Dein Lernlauf"
+          title="Dein Lernlauf (1 Ruhetag pro Woche erlaubt)"
           className="h-10 px-3 rounded-xl border border-border bg-white hover:bg-surface-muted/60 transition-colors flex items-center gap-1.5 text-xs font-medium text-ink whitespace-nowrap shrink-0"
         >
-          <Sparkles className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
-          <span className="tabular-nums font-semibold">{progress.streakDays} Tage</span>
+          <Sparkles
+            className={`w-3.5 h-3.5 ${streakStatus.solvedToday ? 'text-emerald-ok' : 'text-accent'}`}
+            aria-hidden="true"
+          />
+          <span className="tabular-nums font-semibold">
+            {streakStatus.streakDays === 1 ? '1 Tag' : `${streakStatus.streakDays} Tage`}
+          </span>
         </button>
 
         {isAuthenticated && user ? (

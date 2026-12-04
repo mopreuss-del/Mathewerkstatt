@@ -4,16 +4,18 @@ import {TopBar, MobileSearchBar} from './components/TopBar';
 import {TopicSidebar} from './components/TopicSidebar';
 import {DashboardView} from './components/DashboardView';
 import {LessonView} from './components/LessonView';
+import {MistakeReviewView} from './components/MistakeReviewView';
 import {RightRail} from './components/RightRail';
 import {ToolModals} from './components/ToolModals';
 import {AuthModal} from './components/AuthModal';
-import type {ActiveToolModal, AuthModalMode} from './types/math';
+import type {ActiveToolModal, AuthModalMode, LessonMode} from './types/math';
 
 function MathewerkstattShell() {
-  const {progress} = useAuth();
-  const [view, setView] = useState<'dashboard' | 'lesson'>('dashboard');
+  const {streakStatus, setLastTopic} = useAuth();
+  const [view, setView] = useState<'dashboard' | 'lesson' | 'mistakes'>('dashboard');
   const [activeCategory, setActiveCategory] = useState<string>('Bruch');
   const [activeItem, setActiveItem] = useState<string>('Bruchregeln');
+  const [lessonInitialMode, setLessonInitialMode] = useState<LessonMode | undefined>(undefined);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
   const [toolModal, setToolModal] = useState<ActiveToolModal>(null);
@@ -31,28 +33,45 @@ function MathewerkstattShell() {
     }
     toastTimerRef.current = window.setTimeout(() => {
       setToastMessage(null);
-    }, 2400);
+    }, 2600);
   }, []);
 
-  const handleSelectTopic = useCallback((category: string, item: string) => {
-    if (category === 'Formelsammlung') {
-      setToolModal('formulas');
-      return;
-    }
-    if (category === 'Rechner') {
-      setToolModal('calculator');
-      return;
-    }
-    setActiveCategory(category);
-    setActiveItem(item);
-    setView('lesson');
-    window.scrollTo({top: 0, behavior: 'smooth'});
-  }, []);
+  const handleSelectTopic = useCallback(
+    (category: string, item: string, modeOverride?: LessonMode) => {
+      if (category === 'Formelsammlung') {
+        setToolModal('formulas');
+        return;
+      }
+      if (category === 'Rechner') {
+        setToolModal('calculator');
+        return;
+      }
+      setActiveCategory(category);
+      setActiveItem(item);
+      setLessonInitialMode(modeOverride);
+      setLastTopic(category, item);
+      setView('lesson');
+      window.scrollTo({top: 0, behavior: 'smooth'});
+    },
+    [setLastTopic],
+  );
 
   const handleGoHome = useCallback(() => {
     setView('dashboard');
     window.scrollTo({top: 0, behavior: 'smooth'});
   }, []);
+
+  const handleStreakClick = () => {
+    if (streakStatus.streakDays === 0) {
+      notify('Löse heute 1 Aufgabe richtig, um deine Lernstreak zu starten!');
+      return;
+    }
+    const dayLabel = streakStatus.streakDays === 1 ? '1 Tag' : `${streakStatus.streakDays} Tage`;
+    const restHint = streakStatus.restDayUsedThisWeek
+      ? 'Wochen-Ruhetag bereits genutzt.'
+      : '1 Ruhetag diese Woche noch frei.';
+    notify(`${dayLabel} aktiv · ${restHint}`);
+  };
 
   return (
     <div className="min-h-screen bg-canvas text-ink flex flex-col">
@@ -62,9 +81,7 @@ function MathewerkstattShell() {
         onGoHome={handleGoHome}
         onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
         onOpenAuth={() => setAuthModal('login')}
-        onStreakClick={() =>
-          notify(`Du hast ${progress.streakDays} Tage in Folge gelernt — super dranbleiben!`)
-        }
+        onStreakClick={handleStreakClick}
         searchInputRef={searchInputRef}
       />
 
@@ -77,7 +94,7 @@ function MathewerkstattShell() {
           activeItem={activeItem}
           searchQuery={searchQuery}
           onGoHome={handleGoHome}
-          onSelectTopic={handleSelectTopic}
+          onSelectTopic={(cat, itm) => handleSelectTopic(cat, itm)}
           onOpenFormulas={() => setToolModal('formulas')}
           onOpenAuth={() => setAuthModal('login')}
         />
@@ -85,23 +102,37 @@ function MathewerkstattShell() {
         <main className="min-w-0">
           <MobileSearchBar searchQuery={searchQuery} onSearchChange={setSearchQuery} />
 
-          {view === 'dashboard' ? (
+          {view === 'dashboard' && (
             <DashboardView
               searchQuery={searchQuery}
-              onSelectTopic={handleSelectTopic}
+              onSelectTopic={(cat, itm) => handleSelectTopic(cat, itm)}
+              onStartTeamQuiz={() =>
+                handleSelectTopic('Prüfungsgrundlagen', 'Teamquiz', 'teamquiz')
+              }
+              onStartMistakeReview={() => {
+                setView('mistakes');
+                window.scrollTo({top: 0, behavior: 'smooth'});
+              }}
               onFocusSearch={() => searchInputRef.current?.focus()}
               onOpenAuth={(mode) => setAuthModal(mode)}
               showGuestNotice={showGuestNotice}
               onDismissGuestNotice={() => setShowGuestNotice(false)}
             />
-          ) : (
+          )}
+
+          {view === 'lesson' && (
             <LessonView
               category={activeCategory}
               item={activeItem}
+              initialMode={lessonInitialMode}
               onBackHome={handleGoHome}
               onOpenFormulas={() => setToolModal('formulas')}
               onNotify={notify}
             />
+          )}
+
+          {view === 'mistakes' && (
+            <MistakeReviewView onBackHome={handleGoHome} onNotify={notify} />
           )}
 
           <footer className="mt-10 pt-4 border-t border-border flex flex-wrap items-center justify-between gap-3 text-xs text-ink-subtle">

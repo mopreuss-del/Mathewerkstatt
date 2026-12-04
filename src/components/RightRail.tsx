@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {Check, Calculator, Sigma, ArrowUpRight, Minus, Plus} from 'lucide-react';
+import {Check, Calculator, Sigma, ArrowUpRight, Minus, Plus, Pause} from 'lucide-react';
 import {useAuth} from '../context/AuthContext';
 
 interface RightRailProps {
@@ -8,25 +8,15 @@ interface RightRailProps {
   onGoalUpdated: (goal: number) => void;
 }
 
-const WEEK_DAYS = [
-  {label: 'M', status: 'done'},
-  {label: 'D', status: 'done'},
-  {label: 'M', status: 'today'},
-  {label: 'D', status: 'idle'},
-  {label: 'F', status: 'idle'},
-  {label: 'S', status: 'idle'},
-  {label: 'S', status: 'idle'},
-] as const;
-
 export function RightRail({
   onOpenFormulas,
   onOpenCalculator,
   onGoalUpdated,
 }: RightRailProps) {
-  const {progress, setWeeklyGoal} = useAuth();
+  const {progress, streakStatus, setWeeklyGoal} = useAuth();
   const [editingGoal, setEditingGoal] = useState(false);
 
-  const completedUnits = Math.min(progress.weeklyGoal, Math.max(1, Math.floor(progress.solved / 6)));
+  const completedUnits = Math.min(progress.weeklyGoal, Math.floor(progress.solved / 6));
   const ratio = Math.min(1, completedUnits / Math.max(1, progress.weeklyGoal));
   const circumference = 2 * Math.PI * 42;
   const dashOffset = circumference * (1 - ratio);
@@ -46,41 +36,84 @@ export function RightRail({
         </span>
       </div>
 
-      {/* Weekly activity card */}
+      {/* Real current week activity card */}
       <article className="bg-white border border-border rounded-2xl p-4">
         <div className="flex items-center justify-between mb-4">
           <strong className="font-display text-sm font-bold text-ink">Diese Woche</strong>
-          <span className="text-xs font-mono text-ink-subtle">KW 46</span>
+          <span className="text-xs font-mono tabular-nums text-ink-subtle">
+            KW {String(streakStatus.weekNumber).padStart(2, '0')}
+          </span>
         </div>
 
         <div className="grid grid-cols-7 gap-1.5 mb-3.5">
-          {WEEK_DAYS.map((day, idx) => (
-            <div key={`${day.label}-${idx}`} className="flex flex-col items-center gap-1.5">
-              <span className="text-[10px] font-medium text-ink-subtle">{day.label}</span>
-              <span
-                className={`w-7 h-7 rounded-lg grid place-items-center text-xs font-semibold ${
-                  day.status === 'done'
-                    ? 'bg-emerald-soft text-emerald-ok border border-emerald-200/70'
-                    : day.status === 'today'
-                      ? 'bg-accent-soft text-accent border border-accent/30'
-                      : 'bg-canvas border border-border text-ink-subtle'
-                }`}
-              >
-                {day.status === 'done' ? (
-                  <Check className="w-3.5 h-3.5" aria-label="Erledigt" />
-                ) : day.status === 'today' ? (
-                  '•'
-                ) : (
-                  ''
-                )}
-              </span>
-            </div>
-          ))}
+          {streakStatus.weekDays.map((day) => {
+            const title =
+              day.status === 'done'
+                ? `${day.dayName}: Aufgabe gelöst`
+                : day.status === 'today'
+                  ? `${day.dayName} (Heute): Noch offen`
+                  : day.status === 'rest'
+                    ? `${day.dayName}: Ruhetag geschützt`
+                    : day.status === 'missed'
+                      ? `${day.dayName}: Kein Training`
+                      : `${day.dayName}`;
+
+            return (
+              <div key={day.dateKey} className="flex flex-col items-center gap-1.5" title={title}>
+                <span
+                  className={`text-[10px] ${
+                    day.isToday ? 'font-bold text-accent' : 'font-medium text-ink-subtle'
+                  }`}
+                >
+                  {day.shortLabel}
+                </span>
+                <span
+                  className={`w-7 h-7 rounded-lg grid place-items-center text-xs font-semibold ${
+                    day.status === 'done'
+                      ? `bg-emerald-soft text-emerald-ok border ${
+                          day.isToday ? 'border-emerald-ok ring-2 ring-emerald-ok/20' : 'border-emerald-200/70'
+                        }`
+                      : day.status === 'today'
+                        ? 'bg-accent-soft text-accent border border-accent/40'
+                        : day.status === 'rest'
+                          ? 'bg-surface-muted text-ink-muted border border-border'
+                          : 'bg-canvas border border-border text-ink-subtle'
+                  }`}
+                >
+                  {day.status === 'done' ? (
+                    <Check className="w-3.5 h-3.5" aria-label={title} />
+                  ) : day.status === 'today' ? (
+                    <span aria-label={title}>•</span>
+                  ) : day.status === 'rest' ? (
+                    <Pause className="w-3 h-3" aria-label={title} />
+                  ) : (
+                    ''
+                  )}
+                </span>
+              </div>
+            );
+          })}
         </div>
 
         <p className="text-xs text-ink-muted leading-relaxed">
-          <strong className="font-semibold text-ink tabular-nums">{progress.streakDays} Tage</strong> in
-          Folge gelernt — bleib dran!
+          {streakStatus.streakDays === 0 ? (
+            'Löse heute 1 Aufgabe richtig, um deine Streak zu starten.'
+          ) : (
+            <>
+              <strong className="font-semibold text-ink tabular-nums">
+                {streakStatus.streakDays === 1 ? '1 Tag' : `${streakStatus.streakDays} Tage`}
+              </strong>{' '}
+              {streakStatus.solvedToday
+                ? 'in Folge — heute schon erledigt!'
+                : 'aktiv — löse heute noch 1 Aufgabe.'}
+            </>
+          )}
+        </p>
+
+        <p className="text-[11px] text-ink-subtle mt-1.5">
+          {streakStatus.restDayUsedThisWeek
+            ? 'Wochen-Ruhetag dieser Woche bereits genutzt.'
+            : '1 Ruhetag pro Woche ohne Streak-Verlust frei.'}
         </p>
       </article>
 
@@ -97,14 +130,7 @@ export function RightRail({
 
         <div className="relative w-24 h-24 mx-auto my-2 grid place-items-center">
           <svg viewBox="0 0 100 100" className="w-24 h-24 -rotate-90" aria-hidden="true">
-            <circle
-              cx="50"
-              cy="50"
-              r="42"
-              fill="none"
-              stroke="#EFECE5"
-              strokeWidth="7"
-            />
+            <circle cx="50" cy="50" r="42" fill="none" stroke="#EFECE5" strokeWidth="7" />
             <circle
               cx="50"
               cy="50"

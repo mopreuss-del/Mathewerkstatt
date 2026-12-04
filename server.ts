@@ -3,14 +3,29 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import express from 'express';
 import type {NextFunction, Request, Response} from 'express';
+import {computeStreakStatus, sanitizeDateKeys} from './src/utils/streak.ts';
+
+interface TopicReference {
+  category: string;
+  item: string;
+}
+
+interface MistakeEntry {
+  category: string;
+  item: string;
+  questionIndex: number;
+}
 
 interface LearningProgress {
   solved: number;
   points: number;
   weeklyGoal: number;
   streakDays: number;
+  activeDates: string[];
   bookmarks: string[];
   topicProgress: Record<string, number>;
+  lastTopic?: TopicReference;
+  mistakeLog: MistakeEntry[];
 }
 
 interface StoredUser {
@@ -60,9 +75,11 @@ function defaultProgress(): LearningProgress {
     solved: 0,
     points: 0,
     weeklyGoal: 5,
-    streakDays: 1,
+    streakDays: 0,
+    activeDates: [],
     bookmarks: [],
     topicProgress: {},
+    mistakeLog: [],
   };
 }
 
@@ -81,6 +98,13 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
   return Math.min(max, Math.max(min, Math.trunc(value)));
 }
 
+function sanitizeShortText(raw: unknown, maxLen = 80): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+  if (!cleaned || cleaned.length > maxLen) return null;
+  return cleaned;
+}
+
 function sanitizeProgress(raw: unknown, current: LearningProgress): LearningProgress {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return current;
@@ -89,7 +113,14 @@ function sanitizeProgress(raw: unknown, current: LearningProgress): LearningProg
   const solved = clampInt(input.solved, 0, 100000, current.solved);
   const points = clampInt(input.points, 0, 1000000, current.points);
   const weeklyGoal = clampInt(input.weeklyGoal, 1, 20, current.weeklyGoal);
-  const streakDays = clampInt(input.streakDays, 0, 3650, current.streakDays);
+
+  const activeDates =
+    input.activeDates !== undefined
+      ? sanitizeDateKeys(input.activeDates)
+      : sanitizeDateKeys(current.activeDates || []);
+
+  // Always derive streakDays on the server from validated activeDates
+  const streakDays = computeStreakStatus(activeDates).streakDays;
 
   let bookmarks = current.bookmarks;
   if (Array.isArray(input.bookmarks)) {
@@ -115,7 +146,48 @@ function sanitizeProgress(raw: unknown, current: LearningProgress): LearningProg
     topicProgress = nextTopics;
   }
 
-  return {solved, points, weeklyGoal, streakDays, bookmarks, topicProgress};
+  let lastTopic = current.lastTopic;
+  if (input.lastTopic && typeof input.lastTopic === 'object' && !Array.isArray(input.lastTopic)) {
+    const lt = input.lastTopic as Record<string, unknown>;
+    const cat = sanitizeShortText(lt.category);
+    const itm = sanitizeShortText(lt.item);
+    if (cat && itm) {
+      lastTopic = {category: cat, item: itm};
+    }
+  }
+
+  let mistakeLog = current.mistakeLog || [];
+  if (Array.isArray(input.mistakeLog)) {
+    const seen = new Set<string>();
+    const cleanMistakes: MistakeEntry[] = [];
+    for (const entry of input.mistakeLog) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const m = entry as Record<string, unknown>;
+      const cat = sanitizeShortText(m.category);
+      const itm = sanitizeShortText(m.item);
+      if (!cat || !itm) continue;
+      const questionIndex = clampInt(m.questionIndex, 0, 200, -1);
+      if (questionIndex < 0) continue;
+      const key = `${cat}::${itm}::${questionIndex}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      cleanMistakes.push({category: cat, item: itm, questionIndex});
+      if (cleanMistakes.length >= 60) break;
+    }
+    mistakeLog = cleanMistakes;
+  }
+
+  return {
+    solved,
+    points,
+    weeklyGoal,
+    streakDays,
+    activeDates,
+    bookmarks,
+    topicProgress,
+    lastTopic,
+    mistakeLog,
+  };
 }
 
 async function ensureStoreFile(): Promise<void> {
@@ -267,14 +339,72 @@ function rateLimitAuth(req: Request, res: Response, next: NextFunction): void {
   next();
 }
 
-function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+function isHttpsRequest(req: Request): boolean {
+  return req.secure || req.headers['x-forwarded-proto'] === 'https';
+}
+
+function setSessionCookie(req: Request, res: Response, token: string): void {
+  const https = isHttpsRequest(req);
+  res.cookie('mw_session', token, {
+    httpOnly: true,
+    path: '/',
+    maxAge: SESSION_TTL_MS,
+    sameSite: https ? 'none' : 'lax',
+    secure: https,
+  });
+}
+
+function clearSessionCookie(req: Request, res: Response): void {
+  const https = isHttpsRequest(req);
+  res.clearCookie('mw_session', {
+    httpOnly: true,
+    path: '/',
+    sameSite: https ? 'none' : 'lax',
+    secure: https,
+  });
+}
+
+function extractToken(req: Request): {token: string; fromCookie: boolean} | null {
   const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice(7).trim();
+    return token ? {token, fromCookie: false} : null;
+  }
+  const cookieHeader = req.headers.cookie;
+  if (!cookieHeader) return null;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const name = part.slice(0, idx).trim();
+    if (name === 'mw_session') {
+      try {
+        const value = decodeURIComponent(part.slice(idx + 1).trim());
+        return value ? {token: value, fromCookie: true} : null;
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  const extracted = extractToken(req);
+  if (!extracted) {
     res.status(401).json({error: 'Anmeldung erforderlich.'});
     return;
   }
-  const token = authHeader.slice(7).trim();
-  const payload = verifyToken(token);
+  // Protect cookie-authenticated state-changing requests against cross-site form/fetch CSRF
+  if (
+    extracted.fromCookie &&
+    req.method !== 'GET' &&
+    req.method !== 'HEAD' &&
+    req.headers['x-requested-with'] !== 'Mathewerkstatt'
+  ) {
+    res.status(403).json({error: 'Ungültige Anfragequelle.'});
+    return;
+  }
+  const payload = verifyToken(extracted.token);
   if (!payload) {
     res.status(401).json({error: 'Sitzung abgelaufen oder ungültig. Bitte melde dich erneut an.'});
     return;
@@ -284,12 +414,19 @@ function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunctio
 }
 
 function toPublicUser(user: StoredUser) {
+  const activeDates = sanitizeDateKeys(user.progress.activeDates || []);
+  const streakDays = computeStreakStatus(activeDates).streakDays;
   return {
     id: user.id,
     username: user.username,
     displayName: user.displayName,
     createdAt: user.createdAt,
-    progress: user.progress,
+    progress: {
+      ...user.progress,
+      activeDates,
+      streakDays,
+      mistakeLog: user.progress.mistakeLog || [],
+    },
   };
 }
 
@@ -297,6 +434,36 @@ async function startServer(): Promise<void> {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({limit: '32kb'}));
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({ok: true});
+  });
+
+  app.get('/api/auth/session', async (req: Request, res: Response) => {
+    try {
+      const extracted = extractToken(req);
+      if (!extracted) {
+        res.json({authenticated: false, user: null});
+        return;
+      }
+      const payload = verifyToken(extracted.token);
+      if (!payload) {
+        clearSessionCookie(req, res);
+        res.json({authenticated: false, user: null});
+        return;
+      }
+      const store = await readStore();
+      const user = store.users.find((u) => u.id === payload.sub);
+      if (!user) {
+        clearSessionCookie(req, res);
+        res.json({authenticated: false, user: null});
+        return;
+      }
+      res.json({authenticated: true, user: toPublicUser(user)});
+    } catch {
+      res.json({authenticated: false, user: null});
+    }
+  });
 
   app.post('/api/auth/register', rateLimitAuth, async (req: Request, res: Response) => {
     try {
@@ -343,6 +510,7 @@ async function startServer(): Promise<void> {
       }
 
       const token = signToken(created);
+      setSessionCookie(req, res, token);
       res.status(201).json({token, user: toPublicUser(created)});
     } catch {
       res.status(500).json({error: 'Konto konnte nicht erstellt werden. Bitte versuche es erneut.'});
@@ -374,6 +542,7 @@ async function startServer(): Promise<void> {
       }
 
       const token = signToken(user);
+      setSessionCookie(req, res, token);
       res.json({token, user: toPublicUser(user)});
     } catch {
       res.status(500).json({error: 'Anmeldung fehlgeschlagen. Bitte versuche es erneut.'});
@@ -384,6 +553,7 @@ async function startServer(): Promise<void> {
     if (req.auth) {
       revokedTokens.set(req.auth.jti, req.auth.exp);
     }
+    clearSessionCookie(req, res);
     res.json({ok: true});
   });
 
@@ -442,6 +612,47 @@ async function startServer(): Promise<void> {
       res.status(500).json({error: 'Lernfortschritt konnte nicht gespeichert werden.'});
     }
   });
+
+  app.patch(
+    '/api/profile/password',
+    rateLimitAuth,
+    requireAuth,
+    async (req: AuthenticatedRequest, res: Response) => {
+      try {
+        const {currentPassword, newPassword} = req.body ?? {};
+        if (typeof currentPassword !== 'string' || !currentPassword) {
+          res.status(400).json({error: 'Bitte gib dein aktuelles Passwort ein.'});
+          return;
+        }
+        if (typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 128) {
+          res.status(400).json({error: 'Das neue Passwort muss mindestens 8 Zeichen lang sein.'});
+          return;
+        }
+
+        const nextHash = await hashPassword(newPassword);
+        const outcome = await mutateStore(async (store) => {
+          const user = store.users.find((u) => u.id === req.auth?.sub);
+          if (!user) return 'not_found' as const;
+          const ok = await verifyPassword(currentPassword, user.passwordHash);
+          if (!ok) return 'wrong_password' as const;
+          user.passwordHash = nextHash;
+          return 'updated' as const;
+        });
+
+        if (outcome === 'not_found') {
+          res.status(404).json({error: 'Benutzerprofil nicht gefunden.'});
+          return;
+        }
+        if (outcome === 'wrong_password') {
+          res.status(401).json({error: 'Das aktuelle Passwort ist falsch.'});
+          return;
+        }
+        res.json({ok: true});
+      } catch {
+        res.status(500).json({error: 'Passwort konnte nicht geändert werden.'});
+      }
+    },
+  );
 
   if (process.env.NODE_ENV !== 'production') {
     const {createServer: createViteServer} = await import('vite');

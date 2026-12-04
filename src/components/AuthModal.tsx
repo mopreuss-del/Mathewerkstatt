@@ -1,7 +1,10 @@
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {
   AlertCircle,
+  BarChart3,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   KeyRound,
   LogOut,
   ShieldCheck,
@@ -9,8 +12,9 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
+import {catalog, questionCount, slug} from '../data/catalog';
 import {useAuth} from '../context/AuthContext';
-import type {AuthModalMode} from '../types/math';
+import type {AuthModalMode, CategoryTint} from '../types/math';
 
 interface AuthModalProps {
   mode: AuthModalMode;
@@ -19,8 +23,25 @@ interface AuthModalProps {
   onNotify: (message: string) => void;
 }
 
+const STAT_BAR_COLORS: Record<CategoryTint, string> = {
+  indigo: 'bg-indigo-math',
+  emerald: 'bg-emerald-ok',
+  terracotta: 'bg-accent',
+  slate: 'bg-ink',
+};
+
 export function AuthModal({mode, onChangeMode, onClose, onNotify}: AuthModalProps) {
-  const {user, isAuthenticated, progress, register, login, logout, updateProfile} = useAuth();
+  const {
+    user,
+    isAuthenticated,
+    backendAvailable,
+    progress,
+    register,
+    login,
+    logout,
+    updateProfile,
+    changePassword,
+  } = useAuth();
 
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -31,6 +52,12 @@ export function AuthModal({mode, onChangeMode, onClose, onNotify}: AuthModalProp
   const [editDisplayName, setEditDisplayName] = useState('');
   const [editGoal, setEditGoal] = useState(5);
 
+  const [passwordSectionOpen, setPasswordSectionOpen] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [newPasswordConfirm, setNewPasswordConfirm] = useState('');
+  const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
+
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -39,6 +66,7 @@ export function AuthModal({mode, onChangeMode, onClose, onNotify}: AuthModalProp
   useEffect(() => {
     if (!mode) return;
     setError(null);
+    setPasswordSuccess(null);
     if (user) {
       setEditDisplayName(user.displayName);
       setEditGoal(user.progress.weeklyGoal);
@@ -50,6 +78,25 @@ export function AuthModal({mode, onChangeMode, onClose, onNotify}: AuthModalProp
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [mode, user, onClose]);
+
+  const topicStats = useMemo(() => {
+    return catalog.map((group) => {
+      const totalTasks = group.items.reduce((sum, itm) => sum + questionCount(group.name, itm), 0);
+      const solvedTasks = group.items.reduce(
+        (sum, itm) =>
+          sum + Math.min(questionCount(group.name, itm), progress.topicProgress[slug(itm)] || 0),
+        0,
+      );
+      const pct = Math.min(100, Math.round((solvedTasks / Math.max(1, totalTasks)) * 100));
+      return {
+        name: group.name,
+        tint: group.tint,
+        solvedTasks,
+        totalTasks,
+        pct,
+      };
+    });
+  }, [progress.topicProgress]);
 
   if (!mode) return null;
 
@@ -131,10 +178,44 @@ export function AuthModal({mode, onChangeMode, onClose, onNotify}: AuthModalProp
     onClose();
   };
 
+  const handleChangePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setPasswordSuccess(null);
+
+    if (!currentPassword) {
+      setError('Bitte gib zuerst dein aktuelles Passwort ein.');
+      return;
+    }
+    if (newPassword.length < 8) {
+      setError('Das neue Passwort muss mindestens 8 Zeichen lang sein.');
+      return;
+    }
+    if (newPassword !== newPasswordConfirm) {
+      setError('Die neuen Passwörter stimmen nicht überein.');
+      return;
+    }
+
+    setSubmitting(true);
+    const result = await changePassword({currentPassword, newPassword});
+    setSubmitting(false);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+
+    setCurrentPassword('');
+    setNewPassword('');
+    setNewPasswordConfirm('');
+    setPasswordSuccess('Dein Passwort wurde erfolgreich geändert.');
+    onNotify('Passwort aktualisiert.');
+  };
+
   const handleLogout = async () => {
     await logout();
     setUsername('');
     setPassword('');
+    setPasswordSectionOpen(false);
     onNotify('Du wurdest abgemeldet.');
     onClose();
   };
@@ -150,7 +231,7 @@ export function AuthModal({mode, onChangeMode, onClose, onNotify}: AuthModalProp
         role="dialog"
         aria-modal="true"
         aria-labelledby="authModalTitle"
-        className="w-full max-w-md bg-white border border-border rounded-2xl p-6 shadow-xl"
+        className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white border border-border rounded-2xl p-6 shadow-xl"
       >
         <div className="flex items-start justify-between gap-4 mb-5">
           <div>
@@ -210,6 +291,13 @@ export function AuthModal({mode, onChangeMode, onClose, onNotify}: AuthModalProp
           </div>
         )}
 
+        {backendAvailable === false && activeTab !== 'profile' && (
+          <div className="mb-4 rounded-xl border border-indigo-math/20 bg-indigo-soft px-3.5 py-2.5 text-xs text-indigo-math leading-relaxed">
+            Auf einer rein statischen Seite (z. B. GitHub Pages) werden Konten mit Benutzername und
+            Passwort direkt und verschlüsselt in diesem Browser gespeichert.
+          </div>
+        )}
+
         {error && (
           <div
             role="alert"
@@ -217,6 +305,16 @@ export function AuthModal({mode, onChangeMode, onClose, onNotify}: AuthModalProp
           >
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{error}</span>
+          </div>
+        )}
+
+        {passwordSuccess && (
+          <div
+            role="status"
+            className="mb-4 rounded-xl border border-emerald-200 bg-emerald-soft px-3.5 py-2.5 text-xs text-emerald-ok flex items-start gap-2"
+          >
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{passwordSuccess}</span>
           </div>
         )}
 
@@ -392,61 +490,192 @@ export function AuthModal({mode, onChangeMode, onClose, onNotify}: AuthModalProp
               </div>
             </div>
 
-            <form onSubmit={handleProfileSave} className="space-y-3.5">
-              <div>
-                <label htmlFor="profileDisplay" className="block text-xs font-medium text-ink-muted mb-1">
-                  Anzeigename
-                </label>
-                <input
-                  id="profileDisplay"
-                  type="text"
-                  maxLength={32}
-                  value={editDisplayName}
-                  onChange={(e) => setEditDisplayName(e.target.value)}
-                  className="w-full h-11 rounded-xl border border-border bg-canvas px-3 text-sm text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
-                />
+            <div className="bg-canvas border border-border rounded-xl p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
+                  <BarChart3 className="w-3.5 h-3.5 text-indigo-math" aria-hidden="true" />
+                  <span>Themenstatistik</span>
+                </span>
+                <span className="text-[11px] text-ink-subtle font-mono tabular-nums">
+                  {user.progress.activeDates.length}{' '}
+                  {user.progress.activeDates.length === 1 ? 'Lerntag' : 'Lerntage'} ·{' '}
+                  {user.progress.mistakeLog.length} Fehler
+                </span>
               </div>
 
-              <div>
-                <label htmlFor="profileGoal" className="block text-xs font-medium text-ink-muted mb-1">
-                  Wochenziel (Lerneinheiten)
-                </label>
-                <input
-                  id="profileGoal"
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={editGoal}
-                  onChange={(e) => setEditGoal(Number(e.target.value) || 5)}
-                  className="w-full h-11 rounded-xl border border-border bg-canvas px-3 font-mono text-sm tabular-nums text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
-                />
+              <div className="space-y-2.5">
+                {topicStats.map((stat) => (
+                  <div key={stat.name} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-ink">{stat.name}</span>
+                      <span className="font-mono tabular-nums text-[11px] text-ink-muted">
+                        {stat.solvedTasks}/{stat.totalTasks} ({stat.pct}%)
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-white border border-border/60 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${STAT_BAR_COLORS[stat.tint]}`}
+                        style={{width: `${stat.pct}%`}}
+                      />
+                    </div>
+                  </div>
+                ))}
               </div>
 
-              <div className="flex items-center justify-between gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={() => void handleLogout()}
-                  className="h-10 px-3.5 rounded-xl border border-border text-xs font-semibold text-coral-err hover:bg-coral-soft transition-colors inline-flex items-center gap-1.5"
-                >
-                  <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Abmelden</span>
-                </button>
+              {user.progress.lastTopic && (
+                <p className="pt-2 border-t border-border/70 text-[11px] text-ink-muted">
+                  Zuletzt geübt:{' '}
+                  <strong className="font-semibold text-ink">
+                    {user.progress.lastTopic.category} · {user.progress.lastTopic.item}
+                  </strong>
+                </p>
+              )}
+            </div>
 
+            <form onSubmit={handleProfileSave} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="profileDisplay" className="block text-xs font-medium text-ink-muted mb-1">
+                    Anzeigename
+                  </label>
+                  <input
+                    id="profileDisplay"
+                    type="text"
+                    maxLength={32}
+                    value={editDisplayName}
+                    onChange={(e) => setEditDisplayName(e.target.value)}
+                    className="w-full h-10 rounded-xl border border-border bg-canvas px-3 text-sm text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="profileGoal" className="block text-xs font-medium text-ink-muted mb-1">
+                    Wochenziel (Einheiten)
+                  </label>
+                  <input
+                    id="profileGoal"
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={editGoal}
+                    onChange={(e) => setEditGoal(Number(e.target.value) || 5)}
+                    className="w-full h-10 rounded-xl border border-border bg-canvas px-3 font-mono text-sm tabular-nums text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end">
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="h-10 px-4 rounded-xl bg-ink text-white hover:bg-ink/90 disabled:opacity-60 text-xs font-semibold transition-colors"
+                  className="h-9 px-4 rounded-xl bg-ink text-white hover:bg-ink/90 disabled:opacity-60 text-xs font-semibold transition-colors"
                 >
-                  {submitting ? 'Speichert …' : 'Änderungen speichern'}
+                  {submitting ? 'Speichert …' : 'Profil speichern'}
                 </button>
               </div>
             </form>
+
+            <div className="border-t border-border pt-4 space-y-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setPasswordSectionOpen((prev) => !prev);
+                  setError(null);
+                  setPasswordSuccess(null);
+                }}
+                className="w-full flex items-center justify-between text-xs font-semibold text-ink hover:text-accent transition-colors"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <KeyRound className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
+                  <span>Passwort ändern</span>
+                </span>
+                {passwordSectionOpen ? (
+                  <ChevronUp className="w-4 h-4 text-ink-muted" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-ink-muted" />
+                )}
+              </button>
+
+              {passwordSectionOpen && (
+                <form
+                  onSubmit={handleChangePasswordSubmit}
+                  className="space-y-2.5 bg-canvas border border-border rounded-xl p-3.5"
+                >
+                  <div>
+                    <label htmlFor="curPw" className="block text-[11px] font-medium text-ink-muted mb-1">
+                      Aktuelles Passwort
+                    </label>
+                    <input
+                      id="curPw"
+                      type="password"
+                      autoComplete="current-password"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      className="w-full h-9 rounded-lg border border-border bg-white px-3 text-xs text-ink focus:outline-none focus:border-accent"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label htmlFor="newPw" className="block text-[11px] font-medium text-ink-muted mb-1">
+                        Neues Passwort
+                      </label>
+                      <input
+                        id="newPw"
+                        type="password"
+                        autoComplete="new-password"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="Mind. 8 Zeichen"
+                        className="w-full h-9 rounded-lg border border-border bg-white px-3 text-xs text-ink focus:outline-none focus:border-accent"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="newPwConfirm" className="block text-[11px] font-medium text-ink-muted mb-1">
+                        Wiederholen
+                      </label>
+                      <input
+                        id="newPwConfirm"
+                        type="password"
+                        autoComplete="new-password"
+                        value={newPasswordConfirm}
+                        onChange={(e) => setNewPasswordConfirm(e.target.value)}
+                        className="w-full h-9 rounded-lg border border-border bg-white px-3 text-xs text-ink focus:outline-none focus:border-accent"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end pt-1">
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="h-9 px-3.5 rounded-lg bg-accent text-white hover:bg-accent-hover disabled:opacity-60 text-xs font-semibold transition-colors"
+                    >
+                      Passwort aktualisieren
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-border">
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                className="h-9 px-3.5 rounded-xl border border-border text-xs font-semibold text-coral-err hover:bg-coral-soft transition-colors inline-flex items-center gap-1.5"
+              >
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Abmelden</span>
+              </button>
+            </div>
           </div>
         )}
 
         <div className="mt-5 pt-3.5 border-t border-border flex items-center gap-2 text-[11px] text-ink-subtle">
           <ShieldCheck className="w-4 h-4 text-emerald-ok shrink-0" aria-hidden="true" />
-          <span>Passwörter werden ausschließlich verschlüsselt (scrypt) auf dem Server gespeichert.</span>
+          <span>
+            {backendAvailable === false
+              ? 'Ohne E-Mail · Passwörter werden verschlüsselt im Browser gespeichert.'
+              : 'Ohne E-Mail · Passwörter werden verschlüsselt (scrypt) gespeichert und bleiben angemeldet.'}
+          </span>
         </div>
       </section>
     </div>

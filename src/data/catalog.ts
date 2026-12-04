@@ -1,4 +1,4 @@
-import type {MathQuestion, TopicCategory} from '../types/math';
+import type {MathQuestion, MathVisualSpec, TopicCategory} from '../types/math';
 
 export const catalog: TopicCategory[] = [
   {
@@ -223,6 +223,7 @@ function buildQuestion(
   hint: string,
   explain: string,
   index: number,
+  visual?: MathVisualSpec,
 ): MathQuestion {
   const options = [String(answer), ...wrong.map(String)];
   const shift = index % 3;
@@ -234,6 +235,7 @@ function buildQuestion(
     correct: (3 - shift) % 3,
     hint,
     explain,
+    visual,
   };
 }
 
@@ -245,6 +247,7 @@ function numericQuestion(
   explain: string,
   index: number,
   step = 1,
+  visual?: MathVisualSpec,
 ): MathQuestion {
   const fmt = (n: number) =>
     `${Number.isInteger(n) ? n : Number(n.toFixed(2)).toString().replace('.', ',')}${unit}`;
@@ -260,6 +263,7 @@ function numericQuestion(
     hint,
     explain,
     index,
+    visual,
   );
 }
 
@@ -486,7 +490,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
   }
   if (category === 'Bruch') {
     if (item === 'Bruchregeln') {
-      const rules = [
+      const rules: [string, string, string, string, string, string, MathVisualSpec?][] = [
         [
           'Im Bruch 5/8',
           '5 ist der Zähler und 8 der Nenner',
@@ -494,6 +498,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
           '5 und 8 sind beide Nenner',
           'Der Zähler steht oberhalb des Bruchstrichs, der Nenner darunter.',
           'In 5/8 steht 5 oben als Zähler und 8 unten als Nenner.',
+          {kind: 'fraction', numerator: 5, denominator: 8, label: '5/8'},
         ],
         [
           '18/24 gekürzt',
@@ -502,6 +507,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
           '9/12',
           'Teile Zähler und Nenner durch ihren größten gemeinsamen Teiler 6.',
           '18 ÷ 6 = 3 und 24 ÷ 6 = 4, also 18/24 = 3/4.',
+          {kind: 'fraction', numerator: 3, denominator: 4, label: '18/24 = 3/4'},
         ],
         [
           '2/3 erweitert mit 5',
@@ -510,6 +516,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
           '10/3',
           'Multipliziere Zähler und Nenner mit 5.',
           '2/3 = (2 · 5)/(3 · 5) = 10/15.',
+          {kind: 'fraction', numerator: 2, denominator: 3, label: '2/3'},
         ],
         [
           '1/4 und 1/6 gleichnamig',
@@ -518,6 +525,14 @@ export function generateTopicQuestion(category: string, item: string, i: number)
           '4/10 und 6/10',
           'Der kleinste gemeinsame Nenner von 4 und 6 ist 12.',
           '1/4 = 3/12 und 1/6 = 2/12.',
+          {
+            kind: 'fraction',
+            numerator: 1,
+            denominator: 4,
+            secondNumerator: 1,
+            secondDenominator: 6,
+            label: '1/4 & 1/6',
+          },
         ],
         [
           '1/4 + 1/6',
@@ -526,6 +541,14 @@ export function generateTopicQuestion(category: string, item: string, i: number)
           '2/12',
           'Erweitere auf Zwölftel und addiere dann die Zähler.',
           '1/4 + 1/6 = 3/12 + 2/12 = 5/12.',
+          {
+            kind: 'fraction',
+            numerator: 1,
+            denominator: 4,
+            secondNumerator: 1,
+            secondDenominator: 6,
+            label: '1/4 + 1/6',
+          },
         ],
         [
           '2/3 · 3/5',
@@ -534,6 +557,14 @@ export function generateTopicQuestion(category: string, item: string, i: number)
           '5/15',
           'Multipliziere Zähler mit Zähler und Nenner mit Nenner; kürze danach.',
           '2/3 · 3/5 = 6/15 = 2/5.',
+          {
+            kind: 'fraction',
+            numerator: 2,
+            denominator: 3,
+            secondNumerator: 3,
+            secondDenominator: 5,
+            label: '2/3 · 3/5',
+          },
         ],
         [
           '1/3 : 2/5',
@@ -542,9 +573,18 @@ export function generateTopicQuestion(category: string, item: string, i: number)
           '3/10',
           'Multipliziere mit dem Kehrwert des zweiten Bruchs.',
           '1/3 : 2/5 = 1/3 · 5/2 = 5/6.',
+          {
+            kind: 'fraction',
+            numerator: 1,
+            denominator: 3,
+            secondNumerator: 2,
+            secondDenominator: 5,
+            label: '1/3 : 2/5',
+          },
         ],
-      ][i % 7];
-      return buildQuestion(rules[0], 'Wähle die passende Lösung.', rules[1], [rules[2], rules[3]], rules[4], rules[5], i);
+      ];
+      const r = rules[i % 7];
+      return buildQuestion(r[0], 'Wähle die passende Lösung.', r[1], [r[2], r[3]], r[4], r[5], i, r[6]);
     }
     if (item.includes('Teilbarkeit')) {
       const divisor = [2, 3, 5, 10, 4, 9][i % 6];
@@ -573,6 +613,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         `${amount} ÷ ${denominator} · ${numerator} = ${value}.`,
         i,
         2,
+        {kind: 'fraction', numerator, denominator, label: `${numerator}/${denominator} von ${amount}`},
       );
     }
     if (item.includes('Erweitern') || item.includes('Kürzen')) {
@@ -581,9 +622,9 @@ export function generateTopicQuestion(category: string, item: string, i: number)
       const factor = i + 2;
       if (i % 3 === 2) {
         const pairs = [
-          ['1/4 und 1/6', '3/12 und 2/12', '5/24 und 4/24'],
-          ['2/5 und 1/10', '4/10 und 1/10', '2/10 und 1/10'],
-        ][Math.floor(i / 3) % 2];
+          ['1/4 und 1/6', '3/12 und 2/12', '5/24 und 4/24', 1, 4, 1, 6],
+          ['2/5 und 1/10', '4/10 und 1/10', '2/10 und 1/10', 2, 5, 1, 10],
+        ][Math.floor(i / 3) % 2] as [string, string, string, number, number, number, number];
         return buildQuestion(
           pairs[0],
           'Welche gleichnamigen Brüche sind gleichwertig?',
@@ -592,6 +633,13 @@ export function generateTopicQuestion(category: string, item: string, i: number)
           'Bringe beide Brüche auf denselben Nenner, ohne ihren Wert zu ändern.',
           `${pairs[0]} gleichnamig gemacht ergibt ${pairs[1]}.`,
           i,
+          {
+            kind: 'fraction',
+            numerator: pairs[3],
+            denominator: pairs[4],
+            secondNumerator: pairs[5],
+            secondDenominator: pairs[6],
+          },
         );
       }
       if (i % 2 === 1) {
@@ -603,6 +651,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
           'Teile Zähler und Nenner durch dieselbe Zahl.',
           `${a * factor}/${b * factor} = ${a}/${b}.`,
           i,
+          {kind: 'fraction', numerator: a, denominator: b, label: `${a * factor}/${b * factor}`},
         );
       }
       return buildQuestion(
@@ -613,6 +662,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         'Multipliziere Zähler und Nenner mit derselben Zahl.',
         `${a}/${b} = ${a * factor}/${b * factor}.`,
         i,
+        {kind: 'fraction', numerator: a, denominator: b, label: `${a}/${b}`},
       );
     }
     if (item.includes('Echter Bruch')) {
@@ -626,6 +676,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         'Vergleiche bei jedem Bruch Zähler und Nenner.',
         `Bei ${a}/${b} ist der Zähler kleiner als der Nenner.`,
         i,
+        {kind: 'fraction', numerator: a, denominator: b, label: 'Zähler < Nenner'},
       );
     }
     if (item.includes('Gemischte Zahl')) {
@@ -641,17 +692,18 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         'Multipliziere die ganze Zahl mit dem Nenner und addiere den Zähler.',
         `${whole} · ${denominator} + ${numerator} = ${value}; der Nenner bleibt ${denominator}.`,
         i,
+        {kind: 'fraction', numerator, denominator, label: `${whole} Ganze + ${numerator}/${denominator}`},
       );
     }
     if (item.includes('Dezimalzahl')) {
       const pairs = [
-        ['0,5', '1/2', '2/5', '3/5'],
-        ['0,25', '1/4', '1/2', '3/4'],
-        ['0,75', '3/4', '2/3', '4/5'],
-        ['0,2', '1/5', '1/2', '2/5'],
-        ['0,4', '2/5', '1/4', '3/5'],
-        ['0,125', '1/8', '1/4', '1/5'],
-      ][i % 6];
+        ['0,5', '1/2', '2/5', '3/5', 1, 2],
+        ['0,25', '1/4', '1/2', '3/4', 1, 4],
+        ['0,75', '3/4', '2/3', '4/5', 3, 4],
+        ['0,2', '1/5', '1/2', '2/5', 1, 5],
+        ['0,4', '2/5', '1/4', '3/5', 2, 5],
+        ['0,125', '1/8', '1/4', '1/5', 1, 8],
+      ][i % 6] as [string, string, string, string, number, number];
       return buildQuestion(
         `${pairs[0]} als Bruch`,
         'Welche Darstellung ist gleichwertig?',
@@ -660,6 +712,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         'Schreibe die Dezimalzahl als Bruch mit 10, 100 oder 1 000 im Nenner und kürze.',
         `${pairs[0]} entspricht ${pairs[1]}.`,
         i,
+        {kind: 'fraction', numerator: pairs[4], denominator: pairs[5], label: pairs[0]},
       );
     }
     if (item.includes('runden')) {
@@ -689,6 +742,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
       'Die Nenner sind gleich. Rechne deshalb mit den Zählern.',
       `${a}/${d} ${op} ${b}/${d} = ${result}/${d}.`,
       i,
+      {kind: 'fraction', numerator: a, denominator: d, secondNumerator: b, secondDenominator: d},
     );
   }
   if (category === 'Fläche') {
@@ -754,6 +808,13 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         `${triples[0]}² + ${triples[1]}² = ${triples[2]}², also ist c = ${triples[2]} cm.`,
         i,
         2,
+        {
+          kind: 'rightTriangle',
+          aLabel: `${triples[0]} cm`,
+          bLabel: `${triples[1]} cm`,
+          cLabel: 'c = ?',
+          highlight: 'c',
+        },
       );
     }
     if (item.includes('Trigonometrie')) {
@@ -773,6 +834,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         'Nutze die bekannten trigonometrischen Werte der besonderen Winkel.',
         `${vals[0]} = ${vals[1]}.`,
         i,
+        {kind: 'rightTriangle', aLabel: 'Gegenkathete', bLabel: 'Ankathete', cLabel: 'Hypotenuse'},
       );
     }
     if (item.includes('Thales')) {
@@ -786,6 +848,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         `${a}° + ${b}° = 90°, also ∠B = ${b}°.`,
         i,
         5,
+        {kind: 'rightTriangle', aLabel: `α = ${a}°`, bLabel: 'β = ?', cLabel: 'γ = 90°'},
       );
     }
     if (item.includes('Konstruktion')) {
@@ -824,6 +887,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         `${a}° + ${b}° + ${c}° = 180°.`,
         i,
         10,
+        {kind: 'triangle', baseLabel: `α = ${a}°`, heightLabel: `β = ${b}°`},
       );
     }
     if (item.includes('Dreieck')) {
@@ -837,6 +901,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         `${base} · ${height} ÷ 2 = ${(base * height) / 2} cm².`,
         i,
         3,
+        {kind: 'triangle', baseLabel: `${base} cm`, heightLabel: `${height} cm`},
       );
     }
     if (item.includes('Strahlensätze')) {
@@ -872,6 +937,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         `h² = ${vals[0]} · ${vals[1]} = ${value * value}; daher h = ${value} cm.`,
         i,
         2,
+        {kind: 'rightTriangle', aLabel: `p = ${vals[0]} cm`, bLabel: `q = ${vals[1]} cm`, cLabel: 'h = ?', highlight: 'h'},
       );
     }
     if (item.includes('Kreis') || item.includes('Teilkreis')) {
@@ -886,6 +952,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         item.includes('Teilkreis') ? 'Für die Halbkreisfläche gilt A = πr² / 2.' : 'Für den Umfang gilt U = 2πr.',
         item.includes('Teilkreis') ? `A = π · ${r}² / 2 = ${coeff}π cm².` : `U = 2π · ${r} = ${coeff}π cm.`,
         i,
+        {kind: 'circle', radiusLabel: `${r} cm`, mode: item.includes('Teilkreis') ? 'semi' : 'full'},
       );
     }
     if (item.includes('Raute') || item.includes('Drachen')) {
@@ -899,6 +966,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         `${d1} · ${d2} ÷ 2 = ${(d1 * d2) / 2} cm².`,
         i,
         4,
+        {kind: 'rhombus', d1Label: `${d1} cm`, d2Label: `${d2} cm`},
       );
     }
     if (item.includes('Viereck')) {
@@ -940,6 +1008,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         `Die Gesamtfläche ist ${square} · ${square} = ${square * square} cm².`,
         i,
         2,
+        {kind: 'rectangle', widthLabel: `${square} cm`, heightLabel: `${square} cm`},
       );
     }
     if (item.includes('Zusammengesetzte Flächen')) {
@@ -978,14 +1047,17 @@ export function generateTopicQuestion(category: string, item: string, i: number)
       );
     }
     if (item.includes('Koordinaten')) {
+      const px = i + 2;
+      const py = -i - 1;
       return buildQuestion(
-        `Punkt P(${i + 2}|${-i - 1})`,
+        `Punkt P(${px}|${py})`,
         'In welchem Quadranten liegt P?',
         'IV',
         ['I', 'II'],
         'x ist positiv und y ist negativ.',
         'Positive x- und negative y-Werte liegen im IV. Quadranten.',
         i,
+        {kind: 'coordinate', x: px, y: py, label: `P(${px}|${py})`},
       );
     }
     if (item.includes('Parallelogramm')) {
@@ -999,6 +1071,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         `${a} · ${h} = ${a * h} cm².`,
         i,
         3,
+        {kind: 'parallelogram', baseLabel: `${a} cm`, heightLabel: `${h} cm`},
       );
     }
     if (item.includes('Trapez')) {
@@ -1013,26 +1086,47 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         `(${a} + ${c}) · ${h} ÷ 2 = ${((a + c) * h) / 2} cm².`,
         i,
         2,
+        {kind: 'trapezoid', aLabel: `${a} cm`, cLabel: `${c} cm`, heightLabel: `${h} cm`},
       );
     }
     if (item.includes('Textaufgaben')) {
       const idx = i % 6;
-      const situations: [string, number, string, string][] = [
-        ['Ein Beet ist 4 m lang und 3 m breit.', 12, 'Berechne Länge mal Breite.', '4 · 3 = 12 m².'],
-        ['Ein dreieckiges Segel hat g = 6 m und h = 4 m.', 12, 'Für ein Dreieck gilt A = g · h / 2.', '6 · 4 ÷ 2 = 12 m².'],
+      const situations: [string, number, string, string, MathVisualSpec?][] = [
+        [
+          'Ein Beet ist 4 m lang und 3 m breit.',
+          12,
+          'Berechne Länge mal Breite.',
+          '4 · 3 = 12 m².',
+          {kind: 'rectangle', widthLabel: '4 m', heightLabel: '3 m'},
+        ],
+        [
+          'Ein dreieckiges Segel hat g = 6 m und h = 4 m.',
+          12,
+          'Für ein Dreieck gilt A = g · h / 2.',
+          '6 · 4 ÷ 2 = 12 m².',
+          {kind: 'triangle', baseLabel: '6 m', heightLabel: '4 m'},
+        ],
         [
           'Ein rechteckiger Rahmen ist 8 cm lang und 5 cm breit. Gesucht ist sein Umfang.',
           26,
           'Addiere Länge und Breite und verdopple.',
           '2 · (8 + 5) = 26 cm.',
+          {kind: 'rectangle', widthLabel: '8 cm', heightLabel: '5 cm'},
         ],
         [
           'Ein Trapez hat parallele Seiten 5 cm und 9 cm sowie Höhe 4 cm.',
           28,
           'Nutze A = (a + c) · h / 2.',
           '(5 + 9) · 4 ÷ 2 = 28 cm².',
+          {kind: 'trapezoid', aLabel: '9 cm', cLabel: '5 cm', heightLabel: '4 cm'},
         ],
-        ['Ein Quadrat mit 7 cm Seitenlänge wird mit Farbe bedeckt.', 49, 'Die Fläche eines Quadrats ist Seite mal Seite.', '7 · 7 = 49 cm².'],
+        [
+          'Ein Quadrat mit 7 cm Seitenlänge wird mit Farbe bedeckt.',
+          49,
+          'Die Fläche eines Quadrats ist Seite mal Seite.',
+          '7 · 7 = 49 cm².',
+          {kind: 'rectangle', widthLabel: '7 cm', heightLabel: '7 cm'},
+        ],
         [
           'Zwei rechteckige Platten sind 3×4 cm und 2×5 cm groß.',
           22,
@@ -1042,7 +1136,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
       ];
       const s = situations[idx];
       const unit = idx === 0 ? ' m²' : idx === 2 ? ' cm' : ' cm²';
-      return numericQuestion(s[0], s[1], unit, s[2], s[3], i, 2);
+      return numericQuestion(s[0], s[1], unit, s[2], s[3], i, 2, s[4]);
     }
     if (item.includes('Umfang und Inhalt') || item === 'Rechteck' || item === 'Einfache Flächen') {
       const variant = i % 3;
@@ -1057,6 +1151,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
           `${a} · ${b} ÷ 2 = ${(a * b) / 2} cm².`,
           i,
           3,
+          {kind: 'triangle', baseLabel: `${a} cm`, heightLabel: `${b} cm`},
         );
       }
       if (variant === 2) {
@@ -1068,6 +1163,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
           `${a} · ${b} = ${a * b} cm².`,
           i,
           3,
+          {kind: 'parallelogram', baseLabel: `${a} cm`, heightLabel: `${b} cm`},
         );
       }
       const perimeter = i % 2 === 0;
@@ -1079,6 +1175,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         perimeter ? `2 · (${a} + ${b}) = ${2 * (a + b)} cm.` : `${a} · ${b} = ${a * b} cm².`,
         i,
         3,
+        {kind: 'rectangle', widthLabel: `${a} cm`, heightLabel: `${b} cm`},
       );
     }
     const a = i + 3;
@@ -1092,6 +1189,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
       item.includes('Umfang') ? `2 · (${a} + ${b}) = ${value} cm.` : `${a} · ${b} = ${value} cm².`,
       i,
       3,
+      {kind: 'rectangle', widthLabel: `${a} cm`, heightLabel: `${b} cm`},
     );
   }
   if (category === 'Funktion') {

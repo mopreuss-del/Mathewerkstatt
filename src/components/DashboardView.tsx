@@ -1,4 +1,16 @@
-import {ArrowRight, ArrowUpRight, Check, Clock, Sparkles, UserCheck, X} from 'lucide-react';
+import {useState} from 'react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Check,
+  Clock,
+  RotateCcw,
+  Sparkles,
+  Star,
+  Trophy,
+  UserCheck,
+  X,
+} from 'lucide-react';
 import {catalog, questionCount, slug} from '../data/catalog';
 import {useAuth} from '../context/AuthContext';
 import type {CategoryTint} from '../types/math';
@@ -6,6 +18,8 @@ import type {CategoryTint} from '../types/math';
 interface DashboardViewProps {
   searchQuery: string;
   onSelectTopic: (category: string, item: string) => void;
+  onStartTeamQuiz: () => void;
+  onStartMistakeReview: () => void;
   onFocusSearch: () => void;
   onOpenAuth: (mode: 'login' | 'register') => void;
   showGuestNotice: boolean;
@@ -19,16 +33,30 @@ const TINT_STYLES: Record<CategoryTint, {badge: string; bar: string}> = {
   slate: {badge: 'bg-surface-muted text-ink', bar: 'bg-ink'},
 };
 
+type DashboardTab = 'all' | 'bookmarked' | 'mistakes';
+
 export function DashboardView({
   searchQuery,
   onSelectTopic,
+  onStartTeamQuiz,
+  onStartMistakeReview,
   onFocusSearch,
   onOpenAuth,
   showGuestNotice,
   onDismissGuestNotice,
 }: DashboardViewProps) {
   const {user, isAuthenticated, progress} = useAuth();
+  const [activeTab, setActiveTab] = useState<DashboardTab>('all');
   const query = searchQuery.trim().toLocaleLowerCase('de');
+
+  const continueCategory = progress.lastTopic?.category ?? 'Bruch';
+  const continueItem = progress.lastTopic?.item ?? 'Bruchregeln';
+  const continueTotal = questionCount(continueCategory, continueItem);
+  const continueDone = Math.min(
+    continueTotal,
+    progress.topicProgress[slug(continueItem)] ?? 0,
+  );
+  const continuePct = Math.round((continueDone / Math.max(1, continueTotal)) * 100);
 
   const visibleGroups = catalog.filter(
     (group) =>
@@ -36,13 +64,13 @@ export function DashboardView({
       `${group.name} ${group.items.join(' ')}`.toLocaleLowerCase('de').includes(query),
   );
 
-  const bruchregelnTotal = questionCount('Bruch', 'Bruchregeln');
-  const bruchregelnDone = Math.min(
-    bruchregelnTotal,
-    progress.topicProgress[slug('Bruchregeln')] ?? 2,
+  const bookmarkedTopics = catalog.flatMap((group) =>
+    group.items
+      .filter((item) => progress.bookmarks.includes(slug(item)))
+      .map((item) => ({category: group.name, item, tint: group.tint})),
   );
-  const bruchregelnPct = Math.round((bruchregelnDone / bruchregelnTotal) * 100);
-  const estimatedMinutes = Math.max(8, Math.round(progress.solved * 1.3));
+
+  const estimatedMinutes = Math.max(0, Math.round(progress.solved * 1.3));
 
   return (
     <div className="space-y-7">
@@ -58,11 +86,10 @@ export function DashboardView({
             Mathe, Schritt für Schritt.
           </h1>
           <p className="text-sm text-ink-muted max-w-lg leading-relaxed">
-            Such dir ein Thema aus und finde deinen nächsten Aha-Moment.
+            Such dir ein Thema aus, starte ein Klassen-Teamquiz oder wiederhole gezielt schwierige Aufgaben.
           </p>
         </div>
 
-        {/* Subtle geometric editorial motif */}
         <div
           aria-hidden="true"
           className="hidden sm:flex items-center gap-2 select-none px-5 py-4 rounded-2xl border border-dashed border-border-strong/80 bg-white/60 -rotate-3 shrink-0"
@@ -102,30 +129,40 @@ export function DashboardView({
         </div>
       )}
 
-      {/* Primary Focal Anchor: Continue Learning */}
+      {/* Primary Focal Anchor: Dynamic Continue Learning */}
       <article className="relative overflow-hidden rounded-2xl bg-[#EFF3FA] border border-[#DCE3F0] p-6 sm:p-7">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 pb-8">
           <div className="relative z-10 max-w-md">
             <span className="text-[11px] font-semibold tracking-wider text-indigo-math uppercase block mb-2.5">
-              Weiterlernen · Bruch
+              {progress.lastTopic ? `Zuletzt geübt · ${continueCategory}` : `Empfohlen · ${continueCategory}`}
             </span>
             <h2 className="font-display font-extrabold text-2xl tracking-tight text-ink mb-1.5">
-              Brüche verstehen
+              {continueItem}
             </h2>
             <p className="text-sm text-ink-muted mb-5">
-              Bruchregeln · {bruchregelnTotal} kurze Aufgaben
+              {continueCategory} · {continueTotal} Aufgaben
             </p>
-            <button
-              type="button"
-              onClick={() => onSelectTopic('Bruch', 'Bruchregeln')}
-              className="inline-flex items-center gap-3 bg-ink text-white hover:bg-ink/90 transition-all duration-150 hover:-translate-y-0.5 rounded-xl px-4 py-2.5 text-xs font-semibold whitespace-nowrap"
-            >
-              <span>Weiter üben</span>
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => onSelectTopic(continueCategory, continueItem)}
+                className="inline-flex items-center gap-2.5 bg-ink text-white hover:bg-ink/90 transition-all duration-150 hover:-translate-y-0.5 rounded-xl px-4 py-2.5 text-xs font-semibold whitespace-nowrap"
+              >
+                <span>{progress.lastTopic ? 'Weiter üben' : 'Jetzt starten'}</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={onStartTeamQuiz}
+                className="inline-flex items-center gap-2 bg-white/90 hover:bg-white text-ink border border-[#CED7E7] transition-colors rounded-xl px-3.5 py-2.5 text-xs font-semibold whitespace-nowrap"
+              >
+                <Trophy className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+                <span>Teamquiz (Klasse)</span>
+              </button>
+            </div>
           </div>
 
-          {/* Editorial fraction cards visual */}
           <div
             aria-hidden="true"
             className="hidden sm:flex items-center gap-2.5 pr-2 rotate-3 select-none"
@@ -147,18 +184,17 @@ export function DashboardView({
           </div>
         </div>
 
-        {/* Bottom progress track */}
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-ink-muted font-medium">Dein Fortschritt</span>
+            <span className="text-ink-muted font-medium">Fortschritt im Thema</span>
             <strong className="font-mono tabular-nums text-ink font-semibold">
-              {bruchregelnDone} von {bruchregelnTotal}
+              {continueDone} von {continueTotal}
             </strong>
           </div>
           <div className="h-1.5 w-full rounded-full bg-[#D8E0EE] overflow-hidden">
             <div
               className="h-full bg-indigo-math rounded-full transition-all duration-300"
-              style={{width: `${bruchregelnPct}%`}}
+              style={{width: `${continuePct}%`}}
             />
           </div>
         </div>
@@ -190,7 +226,9 @@ export function DashboardView({
               {progress.solved}
             </strong>
             <span className="block text-xs font-medium text-ink-muted">Aufgaben gelöst</span>
-            <span className="block text-[11px] text-ink-subtle mt-0.5">Du bist dran!</span>
+            <span className="block text-[11px] text-ink-subtle mt-0.5">
+              {progress.solved === 0 ? 'Bereit zum Starten' : 'Weiter so!'}
+            </span>
           </div>
         </article>
 
@@ -202,19 +240,15 @@ export function DashboardView({
             <strong className="block font-display text-lg font-extrabold text-ink tabular-nums leading-tight">
               {estimatedMinutes} min
             </strong>
-            <span className="block text-xs font-medium text-ink-muted">
-              Lernzeit diese Woche
-            </span>
-            <span className="block text-[11px] text-ink-subtle mt-0.5">
-              Kontinuierlich dabei
-            </span>
+            <span className="block text-xs font-medium text-ink-muted">Geschätzte Übungszeit</span>
+            <span className="block text-[11px] text-ink-subtle mt-0.5">Aktiver Lernstand</span>
           </div>
         </article>
       </div>
 
-      {/* Subject Grid */}
+      {/* Subject Grid with Interactive Filter Tabs */}
       <section>
-        <div className="flex items-end justify-between gap-4 mb-4">
+        <div className="flex flex-wrap items-end justify-between gap-4 mb-4">
           <div>
             <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase block mb-1">
               Finde dein Thema
@@ -223,77 +257,219 @@ export function DashboardView({
               Was möchtest du üben?
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={onFocusSearch}
-            className="text-xs font-semibold text-accent hover:text-accent-hover transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0"
-          >
-            <span>Themen durchsuchen</span>
-            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-1 p-1 bg-surface-muted border border-border rounded-xl">
+              <button
+                type="button"
+                onClick={() => setActiveTab('all')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                  activeTab === 'all'
+                    ? 'bg-white text-ink shadow-xs'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                Alle Themen
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('bookmarked')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap inline-flex items-center gap-1.5 ${
+                  activeTab === 'bookmarked'
+                    ? 'bg-white text-ink shadow-xs'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                <Star className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+                <span>Gemerkt</span>
+                <span className="font-mono tabular-nums text-[11px] text-ink-subtle">
+                  {bookmarkedTopics.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('mistakes')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap inline-flex items-center gap-1.5 ${
+                  activeTab === 'mistakes'
+                    ? 'bg-white text-ink shadow-xs'
+                    : 'text-ink-muted hover:text-ink'
+                }`}
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-indigo-math" aria-hidden="true" />
+                <span>Fehler</span>
+                <span className="font-mono tabular-nums text-[11px] text-ink-subtle">
+                  {progress.mistakeLog.length}
+                </span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={onFocusSearch}
+              className="text-xs font-semibold text-accent hover:text-accent-hover transition-colors inline-flex items-center gap-1 whitespace-nowrap px-2 py-1"
+            >
+              <span>Suche</span>
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
-        {visibleGroups.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {visibleGroups.map((group) => {
-              const style = TINT_STYLES[group.tint];
-              const savedItemsProgress = group.items.reduce(
-                (acc, item) => acc + (progress.topicProgress[slug(item)] || 0),
-                0,
-              );
-              const displayPct = Math.min(
-                100,
-                group.baseProgress + savedItemsProgress * 3,
-              );
+        {activeTab === 'all' &&
+          (visibleGroups.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {visibleGroups.map((group) => {
+                const style = TINT_STYLES[group.tint];
+                const savedItemsProgress = group.items.reduce(
+                  (acc, item) => acc + (progress.topicProgress[slug(item)] || 0),
+                  0,
+                );
+                const totalItemsQuestions = group.items.reduce(
+                  (acc, item) => acc + questionCount(group.name, item),
+                  0,
+                );
+                const displayPct = Math.min(
+                  100,
+                  Math.round((savedItemsProgress / Math.max(1, totalItemsQuestions)) * 100),
+                );
 
-              return (
-                <button
-                  key={group.name}
-                  type="button"
-                  onClick={() => onSelectTopic(group.name, group.items[0])}
-                  className="group bg-white border border-border hover:border-border-strong rounded-2xl p-4 text-left flex flex-col min-h-[120px] transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_rgba(30,41,59,0.06)]"
-                >
-                  <div className="flex items-center justify-between w-full mb-3">
-                    <span
-                      className={`w-9 h-9 rounded-xl grid place-items-center font-mono font-bold text-sm ${style.badge}`}
-                    >
-                      {group.icon}
+                return (
+                  <button
+                    key={group.name}
+                    type="button"
+                    onClick={() => onSelectTopic(group.name, group.items[0])}
+                    className="group bg-white border border-border hover:border-border-strong rounded-2xl p-4 text-left flex flex-col min-h-[120px] transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_rgba(30,41,59,0.06)]"
+                  >
+                    <div className="flex items-center justify-between w-full mb-3">
+                      <span
+                        className={`w-9 h-9 rounded-xl grid place-items-center font-mono font-bold text-sm ${style.badge}`}
+                      >
+                        {group.icon}
+                      </span>
+                      <ArrowUpRight
+                        className="w-4 h-4 text-ink-subtle group-hover:text-ink transition-colors"
+                        aria-hidden="true"
+                      />
+                    </div>
+
+                    <h3 className="font-display font-bold text-sm text-ink mb-1">
+                      {group.name}
+                    </h3>
+                    <p className="text-xs text-ink-muted mb-4">
+                      <span className="tabular-nums">{group.items.length}</span>{' '}
+                      {group.items.length === 1 ? 'Thema' : 'Themen'} ·{' '}
+                      {displayPct > 0 ? `${displayPct}% geübt` : 'entdecken'}
+                    </p>
+
+                    <div className="mt-auto h-1 w-full rounded-full bg-surface-muted overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${style.bar}`}
+                        style={{
+                          width: `${Math.max(displayPct, 6)}%`,
+                          opacity: displayPct > 0 ? 1 : 0.25,
+                        }}
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="bg-white border border-border rounded-2xl p-10 text-center">
+              <p className="text-sm text-ink-muted mb-2">
+                Kein Thema für „{searchQuery}“ gefunden.
+              </p>
+              <p className="text-xs text-ink-subtle">
+                Versuch es mit einem anderen Suchbegriff wie „Bruch“, „Pythagoras“ oder „Prozent“.
+              </p>
+            </div>
+          ))}
+
+        {activeTab === 'bookmarked' &&
+          (bookmarkedTopics.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {bookmarkedTopics.map((entry) => {
+                const style = TINT_STYLES[entry.tint];
+                return (
+                  <button
+                    key={`${entry.category}-${entry.item}`}
+                    type="button"
+                    onClick={() => onSelectTopic(entry.category, entry.item)}
+                    className="group bg-white border border-border hover:border-border-strong rounded-2xl p-4 text-left flex items-center justify-between gap-3 transition-all duration-150 hover:-translate-y-0.5"
+                  >
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase block mb-1">
+                        {entry.category}
+                      </span>
+                      <strong className="block font-display font-bold text-sm text-ink truncate">
+                        {entry.item}
+                      </strong>
+                    </div>
+                    <span className={`w-9 h-9 rounded-xl grid place-items-center shrink-0 ${style.badge}`}>
+                      <Star className="w-4 h-4 fill-current" aria-hidden="true" />
                     </span>
-                    <ArrowUpRight
-                      className="w-4 h-4 text-ink-subtle group-hover:text-ink transition-colors"
-                      aria-hidden="true"
-                    />
-                  </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="bg-white border border-border rounded-2xl p-8 text-center space-y-2">
+              <Star className="w-6 h-6 text-accent mx-auto" aria-hidden="true" />
+              <p className="text-sm font-semibold text-ink">Noch keine Themen gemerkt</p>
+              <p className="text-xs text-ink-muted">
+                Tippe in einer Lerneinheit oben rechts auf den Stern, um wichtige Themen hier abzulegen.
+              </p>
+            </div>
+          ))}
 
-                  <h3 className="font-display font-bold text-sm text-ink mb-1">
-                    {group.name}
+        {activeTab === 'mistakes' &&
+          (progress.mistakeLog.length > 0 ? (
+            <div className="bg-white border border-border rounded-2xl p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h3 className="font-display font-bold text-base text-ink">
+                    {progress.mistakeLog.length}{' '}
+                    {progress.mistakeLog.length === 1 ? 'Aufgabe wartet' : 'Aufgaben warten'} auf
+                    dich
                   </h3>
-                  <p className="text-xs text-ink-muted mb-4">
-                    <span className="tabular-nums">{group.items.length}</span>{' '}
-                    {group.items.length === 1 ? 'Thema' : 'Themen'} ·{' '}
-                    {displayPct > 0 ? 'weiterlernen' : 'entdecken'}
+                  <p className="text-xs text-ink-muted mt-0.5">
+                    Sobald du eine Aufgabe richtig löst, verschwindet sie automatisch aus dieser Liste.
                   </p>
-
-                  <div className="mt-auto h-1 w-full rounded-full bg-surface-muted overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${style.bar}`}
-                      style={{width: `${Math.max(displayPct, 6)}%`, opacity: displayPct > 0 ? 1 : 0.25}}
-                    />
-                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onStartMistakeReview}
+                  className="h-10 px-4 rounded-xl bg-ink text-white hover:bg-ink/90 text-xs font-semibold transition-colors inline-flex items-center gap-2 whitespace-nowrap"
+                >
+                  <span>Fehlerrunde starten</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="bg-white border border-border rounded-2xl p-10 text-center">
-            <p className="text-sm text-ink-muted mb-2">
-              Kein Thema für „{searchQuery}“ gefunden.
-            </p>
-            <p className="text-xs text-ink-subtle">
-              Versuch es mit einem anderen Suchbegriff wie „Bruch“, „Pythagoras“ oder „Prozent“.
-            </p>
-          </div>
-        )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {progress.mistakeLog.slice(0, 6).map((m) => (
+                  <div
+                    key={`${m.category}-${m.item}-${m.questionIndex}`}
+                    className="bg-canvas border border-border rounded-xl px-3.5 py-2.5 text-xs flex items-center justify-between gap-2"
+                  >
+                    <span className="truncate font-medium text-ink">
+                      {m.category} · {m.item}
+                    </span>
+                    <span className="font-mono tabular-nums text-ink-subtle shrink-0">
+                      Nr. {m.questionIndex + 1}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="bg-white border border-border rounded-2xl p-8 text-center space-y-2">
+              <Check className="w-6 h-6 text-emerald-ok mx-auto" aria-hidden="true" />
+              <p className="text-sm font-semibold text-ink">Alles fehlerfrei!</p>
+              <p className="text-xs text-ink-muted">
+                Aktuell gibt es keine falsch gelösten Aufgaben zum Wiederholen.
+              </p>
+            </div>
+          ))}
       </section>
     </div>
   );
