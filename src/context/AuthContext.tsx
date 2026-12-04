@@ -3,16 +3,63 @@ import type {ReactNode} from 'react';
 import {slug} from '../data/catalog';
 import {
   changeLocalAccountPassword,
+  clearLocalAuditLog,
+  createLocalAdminUser,
+  deleteLocalAdminUser,
+  getLocalPlatformSettings,
+  listLocalAccounts,
+  listLocalAdminUsers,
+  listLocalAuditLog,
   loginLocalAccount,
   logoutLocalSession,
   registerLocalAccount,
+  resetLocalAdminPassword,
   restoreLocalSession,
   saveLocalAccountProgress,
+  setLocalAccountRole,
   updateLocalAccountProfile,
+  updateLocalAdminUser,
+  updateLocalPlatformSettings,
 } from '../utils/localAccounts';
 import {computeStreakStatus, sanitizeDateKeys, toLocalDateKey} from '../utils/streak';
 import type {StreakComputation} from '../utils/streak';
-import type {LearningProgress, MistakeEntry, UserProfile} from '../types/math';
+import type {
+  AccountSummary,
+  AdminAuditEntry,
+  AdminUserDetail,
+  LearningProgress,
+  MistakeEntry,
+  PlatformSettings,
+  UserProfile,
+  UserRole,
+} from '../types/math';
+
+const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
+  allowRegistration: true,
+  defaultWeeklyGoal: 5,
+  showGuestNotice: true,
+  announcement: {
+    enabled: false,
+    tone: 'info',
+    title: '',
+    message: '',
+    updatedAt: '',
+  },
+};
+
+function normalizeUserRole(username: string, role: unknown): UserRole {
+  if (username.trim().toLowerCase() === 'admin') return 'admin';
+  if (role === 'admin' || role === 'lehrer' || role === 'schueler') return role;
+  return 'schueler';
+}
+
+function normalizeUserProfile(raw: UserProfile): UserProfile {
+  return {
+    ...raw,
+    role: normalizeUserRole(raw.username, raw.role),
+    progress: normalizeProgress(raw.progress),
+  };
+}
 
 const GUEST_STORAGE_KEY = 'mathewerkstatt-guest-progress-v2';
 
@@ -98,6 +145,7 @@ interface AuthContextValue {
   backendAvailable: boolean | null;
   progress: LearningProgress;
   streakStatus: StreakComputation;
+  platformSettings: PlatformSettings;
   register: (payload: {
     username: string;
     password: string;
@@ -117,6 +165,43 @@ interface AuthContextValue {
     currentPassword: string;
     newPassword: string;
   }) => Promise<{ok: true} | {ok: false; error: string}>;
+  listUsers: () => Promise<{ok: true; users: AccountSummary[]} | {ok: false; error: string}>;
+  updateUserRole: (
+    targetUserId: string,
+    role: UserRole,
+  ) => Promise<{ok: true; account: AccountSummary} | {ok: false; error: string}>;
+  adminListUsers: () => Promise<
+    {ok: true; users: AdminUserDetail[]} | {ok: false; error: string}
+  >;
+  adminCreateUser: (payload: {
+    username: string;
+    password: string;
+    displayName?: string;
+    role: UserRole;
+  }) => Promise<{ok: true; account: AdminUserDetail} | {ok: false; error: string}>;
+  adminUpdateUser: (
+    targetUserId: string,
+    payload: {
+      displayName?: string;
+      weeklyGoal?: number;
+      role?: UserRole;
+      resetProgress?: boolean;
+    },
+  ) => Promise<{ok: true; account: AdminUserDetail} | {ok: false; error: string}>;
+  adminResetUserPassword: (
+    targetUserId: string,
+    newPassword: string,
+  ) => Promise<{ok: true} | {ok: false; error: string}>;
+  adminDeleteUser: (targetUserId: string) => Promise<{ok: true} | {ok: false; error: string}>;
+  updatePlatformSettings: (
+    nextSettings: Partial<PlatformSettings>,
+  ) => Promise<{ok: true; settings: PlatformSettings} | {ok: false; error: string}>;
+  adminGetAuditLog: () => Promise<
+    {ok: true; entries: AdminAuditEntry[]} | {ok: false; error: string}
+  >;
+  adminClearAuditLog: () => Promise<
+    {ok: true; entries: AdminAuditEntry[]} | {ok: false; error: string}
+  >;
   recordSolvedTask: (category: string, item: string, questionIndex: number, maxCount: number) => void;
   recordWrongTask: (category: string, item: string, questionIndex: number) => void;
   setLastTopic: (category: string, item: string) => void;
@@ -133,6 +218,9 @@ export function AuthProvider({children}: {children: ReactNode}) {
   const [guestProgress, setGuestProgress] = useState<LearningProgress>(loadGuestProgress);
   const [isSyncing, setIsSyncing] = useState(false);
   const [backendAvailable, setBackendAvailable] = useState<boolean | null>(null);
+  const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(
+    DEFAULT_PLATFORM_SETTINGS,
+  );
 
   const progress = useMemo(
     () => normalizeProgress(user ? user.progress : guestProgress),
@@ -169,13 +257,20 @@ export function AuthProvider({children}: {children: ReactNode}) {
         if (!active) return;
         if (res.ok && data?.ok) {
           setBackendAvailable(true);
-          const sessionRes = await fetch('./api/auth/session', {credentials: 'include'});
+          const [sessionRes, settingsRes] = await Promise.all([
+            fetch('./api/auth/session', {credentials: 'include'}),
+            fetch('./api/settings', {credentials: 'include'}),
+          ]);
           const sessionData = await parseJsonSafe<{authenticated?: boolean; user?: UserProfile}>(
             sessionRes,
           );
+          const settingsData = await parseJsonSafe<{settings?: PlatformSettings}>(settingsRes);
           if (!active) return;
+          if (settingsRes.ok && settingsData?.settings) {
+            setPlatformSettings(settingsData.settings);
+          }
           if (sessionRes.ok && sessionData?.authenticated && sessionData.user) {
-            setUser(sessionData.user);
+            setUser(normalizeUserProfile(sessionData.user));
           }
           return;
         }
@@ -184,9 +279,10 @@ export function AuthProvider({children}: {children: ReactNode}) {
       }
       if (!active) return;
       setBackendAvailable(false);
+      setPlatformSettings(getLocalPlatformSettings());
       const localUser = restoreLocalSession();
       if (localUser) {
-        setUser(localUser);
+        setUser(normalizeUserProfile(localUser));
       }
     })();
 
@@ -224,7 +320,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
         if (res.ok) {
           const data = await parseJsonSafe<{user: UserProfile}>(res);
           if (data?.user) {
-            setUser(data.user);
+            setUser(normalizeUserProfile(data.user));
           }
         }
       } catch {
@@ -238,7 +334,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
 
   const register: AuthContextValue['register'] = useCallback(
     async ({username, password, displayName, keepGuestProgress}) => {
-      const seedProgress = keepGuestProgress ? guestProgress : DEFAULT_GUEST_PROGRESS;
+      const seedProgress = keepGuestProgress ? guestProgress : undefined;
       const hasServer = await probeBackend();
 
       if (!hasServer) {
@@ -249,7 +345,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
           initialProgress: seedProgress,
         });
         if (!res.ok) return res;
-        setUser(res.user);
+        setUser(normalizeUserProfile(res.user));
         return {ok: true};
       }
 
@@ -262,7 +358,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
             username,
             password,
             displayName,
-            initialProgress: keepGuestProgress ? guestProgress : undefined,
+            initialProgress: seedProgress,
           }),
         });
         const data = await parseJsonSafe<{token?: string; user?: UserProfile; error?: string}>(res);
@@ -275,7 +371,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
             initialProgress: seedProgress,
           });
           if (!localRes.ok) return localRes;
-          setUser(localRes.user);
+          setUser(normalizeUserProfile(localRes.user));
           return {ok: true};
         }
         if (!res.ok || !data.token || !data.user) {
@@ -283,7 +379,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
         }
         setBackendAvailable(true);
         setToken(data.token);
-        setUser(data.user);
+        setUser(normalizeUserProfile(data.user));
         return {ok: true};
       } catch {
         return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
@@ -299,7 +395,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
       if (!hasServer) {
         const res = await loginLocalAccount({username, password});
         if (!res.ok) return res;
-        setUser(res.user);
+        setUser(normalizeUserProfile(res.user));
         return {ok: true};
       }
 
@@ -315,7 +411,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
           setBackendAvailable(false);
           const localRes = await loginLocalAccount({username, password});
           if (!localRes.ok) return localRes;
-          setUser(localRes.user);
+          setUser(normalizeUserProfile(localRes.user));
           return {ok: true};
         }
         if (!res.ok || !data.token || !data.user) {
@@ -323,7 +419,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
         }
         setBackendAvailable(true);
         setToken(data.token);
-        setUser(data.user);
+        setUser(normalizeUserProfile(data.user));
         return {ok: true};
       } catch {
         return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
@@ -358,7 +454,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
       if (backendAvailable === false) {
         const localRes = updateLocalAccountProfile(user.id, payload);
         if (!localRes.ok) return localRes;
-        setUser(localRes.user);
+        setUser(normalizeUserProfile(localRes.user));
         return {ok: true};
       }
       try {
@@ -372,7 +468,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
         if (!data || !res.ok || !data.user) {
           return {ok: false, error: data?.error || 'Profil konnte nicht aktualisiert werden.'};
         }
-        setUser(data.user);
+        setUser(normalizeUserProfile(data.user));
         return {ok: true};
       } catch {
         return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
@@ -407,6 +503,290 @@ export function AuthProvider({children}: {children: ReactNode}) {
     },
     [token, user, backendAvailable, buildAuthHeaders],
   );
+
+  const listUsers: AuthContextValue['listUsers'] = useCallback(async () => {
+    if (!user || user.role !== 'admin') {
+      return {ok: false, error: 'Nur Konten mit Admin-Rechten dürfen die Kontoliste einsehen.'};
+    }
+    if (backendAvailable === false) {
+      return listLocalAccounts(user.id);
+    }
+    try {
+      const res = await fetch('./api/admin/users', {
+        method: 'GET',
+        credentials: 'include',
+        headers: buildAuthHeaders(token, false),
+      });
+      const data = await parseJsonSafe<{users?: AccountSummary[]; error?: string}>(res);
+      if (!data || !res.ok || !Array.isArray(data.users)) {
+        return {ok: false, error: data?.error || 'Kontenliste konnte nicht geladen werden.'};
+      }
+      return {ok: true, users: data.users};
+    } catch {
+      return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
+    }
+  }, [token, user, backendAvailable, buildAuthHeaders]);
+
+  const updateUserRole: AuthContextValue['updateUserRole'] = useCallback(
+    async (targetUserId, role) => {
+      if (!user || user.role !== 'admin') {
+        return {ok: false, error: 'Nur Konten mit Admin-Rechten dürfen Ränge ändern.'};
+      }
+      if (backendAvailable === false) {
+        const localRes = setLocalAccountRole(user.id, targetUserId, role);
+        if (localRes.ok && targetUserId === user.id) {
+          setUser((prev) => (prev ? {...prev, role: localRes.account.role} : prev));
+        }
+        return localRes;
+      }
+      try {
+        const res = await fetch(`./api/admin/users/${encodeURIComponent(targetUserId)}/role`, {
+          method: 'PATCH',
+          credentials: 'include',
+          headers: buildAuthHeaders(token, true),
+          body: JSON.stringify({role}),
+        });
+        const data = await parseJsonSafe<{account?: AccountSummary; error?: string}>(res);
+        if (!data || !res.ok || !data.account) {
+          return {ok: false, error: data?.error || 'Rang konnte nicht geändert werden.'};
+        }
+        if (targetUserId === user.id) {
+          setUser((prev) => (prev ? {...prev, role: data.account!.role} : prev));
+        }
+        return {ok: true, account: data.account};
+      } catch {
+        return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
+      }
+    },
+    [token, user, backendAvailable, buildAuthHeaders],
+  );
+
+  const adminListUsers: AuthContextValue['adminListUsers'] = useCallback(async () => {
+    if (!user || user.role !== 'admin') {
+      return {ok: false, error: 'Nur Konten mit Admin-Rechten dürfen die Kontoliste einsehen.'};
+    }
+    if (backendAvailable === false) {
+      return listLocalAdminUsers(user.id);
+    }
+    try {
+      const res = await fetch('./api/admin/users', {
+        method: 'GET',
+        credentials: 'include',
+        headers: buildAuthHeaders(token, false),
+      });
+      const data = await parseJsonSafe<{users?: AdminUserDetail[]; error?: string}>(res);
+      if (!data || !res.ok || !Array.isArray(data.users)) {
+        return {ok: false, error: data?.error || 'Kontenliste konnte nicht geladen werden.'};
+      }
+      return {ok: true, users: data.users};
+    } catch {
+      return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
+    }
+  }, [token, user, backendAvailable, buildAuthHeaders]);
+
+  const adminCreateUser: AuthContextValue['adminCreateUser'] = useCallback(
+    async (payload) => {
+      if (!user || user.role !== 'admin') {
+        return {ok: false, error: 'Nur Konten mit Admin-Rechten dürfen Konten anlegen.'};
+      }
+      if (backendAvailable === false) {
+        return createLocalAdminUser(user.id, payload);
+      }
+      try {
+        const res = await fetch('./api/admin/users', {
+          method: 'POST',
+          credentials: 'include',
+          headers: buildAuthHeaders(token, true),
+          body: JSON.stringify(payload),
+        });
+        const data = await parseJsonSafe<{account?: AdminUserDetail; error?: string}>(res);
+        if (!data || !res.ok || !data.account) {
+          return {ok: false, error: data?.error || 'Konto konnte nicht angelegt werden.'};
+        }
+        return {ok: true, account: data.account};
+      } catch {
+        return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
+      }
+    },
+    [token, user, backendAvailable, buildAuthHeaders],
+  );
+
+  const adminUpdateUser: AuthContextValue['adminUpdateUser'] = useCallback(
+    async (targetUserId, payload) => {
+      if (!user || user.role !== 'admin') {
+        return {ok: false, error: 'Nur Konten mit Admin-Rechten dürfen Konten bearbeiten.'};
+      }
+      if (backendAvailable === false) {
+        const localRes = updateLocalAdminUser(user.id, targetUserId, payload);
+        if (localRes.ok && targetUserId === user.id) {
+          const refreshed = restoreLocalSession();
+          if (refreshed) setUser(normalizeUserProfile(refreshed));
+        }
+        return localRes;
+      }
+      try {
+        const res = await fetch(`./api/admin/users/${encodeURIComponent(targetUserId)}`, {
+          method: 'PATCH',
+          credentials: 'include',
+          headers: buildAuthHeaders(token, true),
+          body: JSON.stringify(payload),
+        });
+        const data = await parseJsonSafe<{account?: AdminUserDetail; error?: string}>(res);
+        if (!data || !res.ok || !data.account) {
+          return {ok: false, error: data?.error || 'Konto konnte nicht aktualisiert werden.'};
+        }
+        if (targetUserId === user.id) {
+          const profRes = await fetch('./api/profile', {
+            method: 'GET',
+            credentials: 'include',
+            headers: buildAuthHeaders(token, false),
+          });
+          const profData = await parseJsonSafe<{user?: UserProfile}>(profRes);
+          if (profRes.ok && profData?.user) {
+            setUser(normalizeUserProfile(profData.user));
+          }
+        }
+        return {ok: true, account: data.account};
+      } catch {
+        return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
+      }
+    },
+    [token, user, backendAvailable, buildAuthHeaders],
+  );
+
+  const adminResetUserPassword: AuthContextValue['adminResetUserPassword'] = useCallback(
+    async (targetUserId, newPassword) => {
+      if (!user || user.role !== 'admin') {
+        return {ok: false, error: 'Nur Konten mit Admin-Rechten dürfen Passwörter zurücksetzen.'};
+      }
+      if (backendAvailable === false) {
+        return resetLocalAdminPassword(user.id, targetUserId, newPassword);
+      }
+      try {
+        const res = await fetch(
+          `./api/admin/users/${encodeURIComponent(targetUserId)}/password`,
+          {
+            method: 'PATCH',
+            credentials: 'include',
+            headers: buildAuthHeaders(token, true),
+            body: JSON.stringify({newPassword}),
+          },
+        );
+        const data = await parseJsonSafe<{ok?: boolean; error?: string}>(res);
+        if (!data || !res.ok || !data.ok) {
+          return {ok: false, error: data?.error || 'Passwort konnte nicht zurückgesetzt werden.'};
+        }
+        return {ok: true};
+      } catch {
+        return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
+      }
+    },
+    [token, user, backendAvailable, buildAuthHeaders],
+  );
+
+  const adminDeleteUser: AuthContextValue['adminDeleteUser'] = useCallback(
+    async (targetUserId) => {
+      if (!user || user.role !== 'admin') {
+        return {ok: false, error: 'Nur Konten mit Admin-Rechten dürfen Konten löschen.'};
+      }
+      if (backendAvailable === false) {
+        return deleteLocalAdminUser(user.id, targetUserId);
+      }
+      try {
+        const res = await fetch(`./api/admin/users/${encodeURIComponent(targetUserId)}`, {
+          method: 'DELETE',
+          credentials: 'include',
+          headers: buildAuthHeaders(token, false),
+        });
+        const data = await parseJsonSafe<{ok?: boolean; error?: string}>(res);
+        if (!data || !res.ok || !data.ok) {
+          return {ok: false, error: data?.error || 'Konto konnte nicht gelöscht werden.'};
+        }
+        return {ok: true};
+      } catch {
+        return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
+      }
+    },
+    [token, user, backendAvailable, buildAuthHeaders],
+  );
+
+  const updatePlatformSettings: AuthContextValue['updatePlatformSettings'] = useCallback(
+    async (nextSettings) => {
+      if (!user || user.role !== 'admin') {
+        return {ok: false, error: 'Nur Konten mit Admin-Rechten dürfen Einstellungen ändern.'};
+      }
+      if (backendAvailable === false) {
+        const localRes = updateLocalPlatformSettings(user.id, nextSettings);
+        if (localRes.ok) {
+          setPlatformSettings(localRes.settings);
+        }
+        return localRes;
+      }
+      try {
+        const res = await fetch('./api/admin/settings', {
+          method: 'PATCH',
+          credentials: 'include',
+          headers: buildAuthHeaders(token, true),
+          body: JSON.stringify(nextSettings),
+        });
+        const data = await parseJsonSafe<{settings?: PlatformSettings; error?: string}>(res);
+        if (!data || !res.ok || !data.settings) {
+          return {ok: false, error: data?.error || 'Einstellungen konnten nicht gespeichert werden.'};
+        }
+        setPlatformSettings(data.settings);
+        return {ok: true, settings: data.settings};
+      } catch {
+        return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
+      }
+    },
+    [token, user, backendAvailable, buildAuthHeaders],
+  );
+
+  const adminGetAuditLog: AuthContextValue['adminGetAuditLog'] = useCallback(async () => {
+    if (!user || user.role !== 'admin') {
+      return {ok: false, error: 'Nur Konten mit Admin-Rechten dürfen das Protokoll einsehen.'};
+    }
+    if (backendAvailable === false) {
+      return listLocalAuditLog(user.id);
+    }
+    try {
+      const res = await fetch('./api/admin/audit', {
+        method: 'GET',
+        credentials: 'include',
+        headers: buildAuthHeaders(token, false),
+      });
+      const data = await parseJsonSafe<{entries?: AdminAuditEntry[]; error?: string}>(res);
+      if (!data || !res.ok || !Array.isArray(data.entries)) {
+        return {ok: false, error: data?.error || 'Protokoll konnte nicht geladen werden.'};
+      }
+      return {ok: true, entries: data.entries};
+    } catch {
+      return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
+    }
+  }, [token, user, backendAvailable, buildAuthHeaders]);
+
+  const adminClearAuditLog: AuthContextValue['adminClearAuditLog'] = useCallback(async () => {
+    if (!user || user.role !== 'admin') {
+      return {ok: false, error: 'Nur Konten mit Admin-Rechten dürfen das Protokoll leeren.'};
+    }
+    if (backendAvailable === false) {
+      return clearLocalAuditLog(user.id);
+    }
+    try {
+      const res = await fetch('./api/admin/audit', {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: buildAuthHeaders(token, false),
+      });
+      const data = await parseJsonSafe<{entries?: AdminAuditEntry[]; error?: string}>(res);
+      if (!data || !res.ok || !Array.isArray(data.entries)) {
+        return {ok: false, error: data?.error || 'Protokoll konnte nicht geleert werden.'};
+      }
+      return {ok: true, entries: data.entries};
+    } catch {
+      return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
+    }
+  }, [token, user, backendAvailable, buildAuthHeaders]);
 
   const commitProgress = useCallback(
     (updater: (prev: LearningProgress) => LearningProgress) => {
@@ -527,11 +907,22 @@ export function AuthProvider({children}: {children: ReactNode}) {
         backendAvailable,
         progress,
         streakStatus,
+        platformSettings,
         register,
         login,
         logout,
         updateProfile,
         changePassword,
+        listUsers,
+        updateUserRole,
+        adminListUsers,
+        adminCreateUser,
+        adminUpdateUser,
+        adminResetUserPassword,
+        adminDeleteUser,
+        updatePlatformSettings,
+        adminGetAuditLog,
+        adminClearAuditLog,
         recordSolvedTask,
         recordWrongTask,
         setLastTopic,

@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Check,
   Clock,
+  Megaphone,
   RotateCcw,
   Sparkles,
   Star,
@@ -45,7 +46,7 @@ export function DashboardView({
   showGuestNotice,
   onDismissGuestNotice,
 }: DashboardViewProps) {
-  const {user, isAuthenticated, progress} = useAuth();
+  const {user, isAuthenticated, progress, platformSettings} = useAuth();
   const [activeTab, setActiveTab] = useState<DashboardTab>('all');
   const query = searchQuery.trim().toLocaleLowerCase('de');
 
@@ -100,8 +101,43 @@ export function DashboardView({
         </div>
       </section>
 
+      {/* Admin Platform Announcement Banner */}
+      {platformSettings.announcement.enabled &&
+        (platformSettings.announcement.title || platformSettings.announcement.message) && (
+          <div
+            className={`rounded-2xl border px-4 py-3.5 flex items-start gap-3 ${
+              platformSettings.announcement.tone === 'important'
+                ? 'bg-accent-soft border-accent/25 text-ink'
+                : platformSettings.announcement.tone === 'hint'
+                  ? 'bg-amber-soft border-amber-200 text-ink'
+                  : 'bg-indigo-soft border-indigo-math/20 text-ink'
+            }`}
+          >
+            <Megaphone
+              className={`w-4 h-4 shrink-0 mt-0.5 ${
+                platformSettings.announcement.tone === 'important'
+                  ? 'text-accent'
+                  : platformSettings.announcement.tone === 'hint'
+                    ? 'text-amber-hint'
+                    : 'text-indigo-math'
+              }`}
+              aria-hidden="true"
+            />
+            <div className="min-w-0 text-xs leading-relaxed">
+              {platformSettings.announcement.title && (
+                <strong className="block font-display font-bold text-ink mb-0.5">
+                  {platformSettings.announcement.title}
+                </strong>
+              )}
+              {platformSettings.announcement.message && (
+                <p className="text-ink-muted">{platformSettings.announcement.message}</p>
+              )}
+            </div>
+          </div>
+        )}
+
       {/* Calm profile prompt for guest learners */}
-      {!isAuthenticated && showGuestNotice && (
+      {!isAuthenticated && showGuestNotice && platformSettings.showGuestNotice && (
         <div className="bg-white border border-border rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-xs text-ink-muted min-w-0">
             <UserCheck className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />

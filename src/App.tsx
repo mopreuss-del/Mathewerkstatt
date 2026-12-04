@@ -5,14 +5,15 @@ import {TopicSidebar} from './components/TopicSidebar';
 import {DashboardView} from './components/DashboardView';
 import {LessonView} from './components/LessonView';
 import {MistakeReviewView} from './components/MistakeReviewView';
+import {AdminPanelView} from './components/AdminPanelView';
 import {RightRail} from './components/RightRail';
 import {ToolModals} from './components/ToolModals';
 import {AuthModal} from './components/AuthModal';
 import type {ActiveToolModal, AuthModalMode, LessonMode} from './types/math';
 
 function MathewerkstattShell() {
-  const {streakStatus, setLastTopic} = useAuth();
-  const [view, setView] = useState<'dashboard' | 'lesson' | 'mistakes'>('dashboard');
+  const {user, streakStatus, setLastTopic} = useAuth();
+  const [view, setView] = useState<'dashboard' | 'lesson' | 'mistakes' | 'admin'>('dashboard');
   const [activeCategory, setActiveCategory] = useState<string>('Bruch');
   const [activeItem, setActiveItem] = useState<string>('Bruchregeln');
   const [lessonInitialMode, setLessonInitialMode] = useState<LessonMode | undefined>(undefined);
@@ -90,10 +91,15 @@ function MathewerkstattShell() {
           isOpen={sidebarOpen}
           onClose={() => setSidebarOpen(false)}
           isDashboard={view === 'dashboard'}
+          isAdminView={view === 'admin'}
           activeCategory={activeCategory}
           activeItem={activeItem}
           searchQuery={searchQuery}
           onGoHome={handleGoHome}
+          onOpenAdmin={() => {
+            setView('admin');
+            window.scrollTo({top: 0, behavior: 'smooth'});
+          }}
           onSelectTopic={(cat, itm) => handleSelectTopic(cat, itm)}
           onOpenFormulas={() => setToolModal('formulas')}
           onOpenAuth={() => setAuthModal('login')}
@@ -102,7 +108,7 @@ function MathewerkstattShell() {
         <main className="min-w-0">
           <MobileSearchBar searchQuery={searchQuery} onSearchChange={setSearchQuery} />
 
-          {view === 'dashboard' && (
+          {(view === 'dashboard' || (view === 'admin' && user?.role !== 'admin')) && (
             <DashboardView
               searchQuery={searchQuery}
               onSelectTopic={(cat, itm) => handleSelectTopic(cat, itm)}
@@ -133,6 +139,14 @@ function MathewerkstattShell() {
 
           {view === 'mistakes' && (
             <MistakeReviewView onBackHome={handleGoHome} onNotify={notify} />
+          )}
+
+          {view === 'admin' && user?.role === 'admin' && (
+            <AdminPanelView
+              onBackHome={handleGoHome}
+              onSelectTopic={(cat, itm) => handleSelectTopic(cat, itm)}
+              onNotify={notify}
+            />
           )}
 
           <footer className="mt-10 pt-4 border-t border-border flex flex-wrap items-center justify-between gap-3 text-xs text-ink-subtle">
@@ -180,6 +194,11 @@ function MathewerkstattShell() {
         mode={authModal}
         onChangeMode={setAuthModal}
         onClose={() => setAuthModal(null)}
+        onOpenAdminPanel={() => {
+          setAuthModal(null);
+          setView('admin');
+          window.scrollTo({top: 0, behavior: 'smooth'});
+        }}
         onNotify={notify}
       />
 

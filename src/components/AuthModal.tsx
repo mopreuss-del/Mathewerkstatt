@@ -1,12 +1,15 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   AlertCircle,
   BarChart3,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  GraduationCap,
   KeyRound,
   LogOut,
+  RefreshCw,
+  Shield,
   ShieldCheck,
   User,
   UserPlus,
@@ -14,12 +17,34 @@ import {
 } from 'lucide-react';
 import {catalog, questionCount, slug} from '../data/catalog';
 import {useAuth} from '../context/AuthContext';
-import type {AuthModalMode, CategoryTint} from '../types/math';
+import type {AccountSummary, AuthModalMode, CategoryTint, UserRole} from '../types/math';
+
+const ROLE_META: Record<UserRole, {label: string; badgeClass: string}> = {
+  admin: {
+    label: 'Admin',
+    badgeClass: 'bg-accent-soft text-accent border border-accent/25',
+  },
+  lehrer: {
+    label: 'Lehrer',
+    badgeClass: 'bg-indigo-soft text-indigo-math border border-indigo-math/25',
+  },
+  schueler: {
+    label: 'Schüler',
+    badgeClass: 'bg-surface-muted text-ink-muted border border-border',
+  },
+};
+
+function RoleIcon({role, className}: {role: UserRole; className?: string}) {
+  if (role === 'admin') return <Shield className={className} aria-hidden="true" />;
+  if (role === 'lehrer') return <GraduationCap className={className} aria-hidden="true" />;
+  return <User className={className} aria-hidden="true" />;
+}
 
 interface AuthModalProps {
   mode: AuthModalMode;
   onChangeMode: (mode: AuthModalMode) => void;
   onClose: () => void;
+  onOpenAdminPanel?: () => void;
   onNotify: (message: string) => void;
 }
 
@@ -30,17 +55,26 @@ const STAT_BAR_COLORS: Record<CategoryTint, string> = {
   slate: 'bg-ink',
 };
 
-export function AuthModal({mode, onChangeMode, onClose, onNotify}: AuthModalProps) {
+export function AuthModal({
+  mode,
+  onChangeMode,
+  onClose,
+  onOpenAdminPanel,
+  onNotify,
+}: AuthModalProps) {
   const {
     user,
     isAuthenticated,
     backendAvailable,
     progress,
+    platformSettings,
     register,
     login,
     logout,
     updateProfile,
     changePassword,
+    listUsers,
+    updateUserRole,
   } = useAuth();
 
   const [username, setUsername] = useState('');
@@ -58,18 +92,44 @@ export function AuthModal({mode, onChangeMode, onClose, onNotify}: AuthModalProp
   const [newPasswordConfirm, setNewPasswordConfirm] = useState('');
   const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
 
+  const [managedAccounts, setManagedAccounts] = useState<AccountSummary[]>([]);
+  const [accountsLoading, setAccountsLoading] = useState(false);
+  const [accountsError, setAccountsError] = useState<string | null>(null);
+  const [accountFilter, setAccountFilter] = useState('');
+  const [updatingRoleId, setUpdatingRoleId] = useState<string | null>(null);
+
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const closeRef = useRef<HTMLButtonElement>(null);
 
+  const loadManagedAccounts = useCallback(async () => {
+    setAccountsLoading(true);
+    setAccountsError(null);
+    const res = await listUsers();
+    setAccountsLoading(false);
+    if (!res.ok) {
+      setAccountsError(res.error);
+      return;
+    }
+    setManagedAccounts(res.users);
+  }, [listUsers]);
+
   useEffect(() => {
     if (!mode) return;
     setError(null);
     setPasswordSuccess(null);
+    setAccountsError(null);
     if (user) {
       setEditDisplayName(user.displayName);
       setEditGoal(user.progress.weeklyGoal);
+      if (user.role === 'admin') {
+        void loadManagedAccounts();
+      } else {
+        setManagedAccounts([]);
+      }
+    } else {
+      setManagedAccounts([]);
     }
     closeRef.current?.focus();
     const handleKey = (e: KeyboardEvent) => {
@@ -77,7 +137,7 @@ export function AuthModal({mode, onChangeMode, onClose, onNotify}: AuthModalProp
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [mode, user, onClose]);
+  }, [mode, user, onClose, loadManagedAccounts]);
 
   const topicStats = useMemo(() => {
     return catalog.map((group) => {
@@ -97,6 +157,17 @@ export function AuthModal({mode, onChangeMode, onClose, onNotify}: AuthModalProp
       };
     });
   }, [progress.topicProgress]);
+
+  const visibleAccounts = useMemo(() => {
+    const q = accountFilter.trim().toLowerCase();
+    if (!q) return managedAccounts;
+    return managedAccounts.filter(
+      (acc) =>
+        acc.username.toLowerCase().includes(q) ||
+        acc.displayName.toLowerCase().includes(q) ||
+        ROLE_META[acc.role].label.toLowerCase().includes(q),
+    );
+  }, [managedAccounts, accountFilter]);
 
   if (!mode) return null;
 
@@ -211,11 +282,28 @@ export function AuthModal({mode, onChangeMode, onClose, onNotify}: AuthModalProp
     onNotify('Passwort aktualisiert.');
   };
 
+  const handleRoleChange = async (targetUserId: string, nextRole: UserRole) => {
+    setAccountsError(null);
+    setUpdatingRoleId(targetUserId);
+    const result = await updateUserRole(targetUserId, nextRole);
+    setUpdatingRoleId(null);
+    if (!result.ok) {
+      setAccountsError(result.error);
+      return;
+    }
+    setManagedAccounts((prev) =>
+      prev.map((acc) => (acc.id === targetUserId ? result.account : acc)),
+    );
+    onNotify(`Rang von @${result.account.username} auf ${ROLE_META[nextRole].label} geändert.`);
+  };
+
   const handleLogout = async () => {
     await logout();
     setUsername('');
     setPassword('');
     setPasswordSectionOpen(false);
+    setManagedAccounts([]);
+    setAccountFilter('');
     onNotify('Du wurdest abgemeldet.');
     onClose();
   };
@@ -368,6 +456,12 @@ export function AuthModal({mode, onChangeMode, onClose, onNotify}: AuthModalProp
 
         {activeTab === 'register' && (
           <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
+            {!platformSettings.allowRegistration && (
+              <div className="rounded-xl border border-amber-200 bg-amber-soft px-3.5 py-2.5 text-xs text-amber-hint leading-relaxed">
+                Neue Selbst-Registrierungen sind derzeit vom Admin pausiert (nur eine noch freie
+                Erstanmeldung als <span className="font-mono font-semibold">admin</span> ist möglich).
+              </div>
+            )}
             <div>
               <label htmlFor="regUsername" className="block text-xs font-medium text-ink-muted mb-1">
                 Benutzername
@@ -382,7 +476,8 @@ export function AuthModal({mode, onChangeMode, onClose, onNotify}: AuthModalProp
                 className="w-full h-11 rounded-xl border border-border bg-canvas px-3 text-sm text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
               />
               <span className="block text-[11px] text-ink-subtle mt-1">
-                3–24 Zeichen: Buchstaben, Zahlen, _, . oder -
+                3–24 Zeichen (Buchstaben, Zahlen, _, ., -) · Jeder Name nur einmal · Konto „admin“
+                erhält Adminrechte
               </span>
             </div>
 
@@ -393,11 +488,15 @@ export function AuthModal({mode, onChangeMode, onClose, onNotify}: AuthModalProp
               <input
                 id="regDisplayName"
                 type="text"
+                maxLength={32}
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder="Wie möchtest du begrüßt werden?"
                 className="w-full h-11 rounded-xl border border-border bg-canvas px-3 text-sm text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
               />
+              <span className="block text-[11px] text-ink-subtle mt-1">
+                Jeder Benutzer- und Anzeigename darf nur einmal verwendet werden.
+              </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -459,11 +558,21 @@ export function AuthModal({mode, onChangeMode, onClose, onNotify}: AuthModalProp
         {activeTab === 'profile' && user && (
           <div className="space-y-5">
             <div className="bg-canvas border border-border rounded-xl p-4 flex items-center justify-between gap-3">
-              <div>
-                <p className="font-display font-bold text-sm text-ink">{user.displayName}</p>
-                <p className="text-xs text-ink-subtle font-mono">@{user.username}</p>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-display font-bold text-sm text-ink truncate">
+                    {user.displayName}
+                  </p>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ${ROLE_META[user.role].badgeClass}`}
+                  >
+                    <RoleIcon role={user.role} className="w-3 h-3" />
+                    <span>{ROLE_META[user.role].label}</span>
+                  </span>
+                </div>
+                <p className="text-xs text-ink-subtle font-mono mt-0.5">@{user.username}</p>
               </div>
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-ok">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-ok shrink-0">
                 <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                 <span>Angemeldet</span>
               </span>
@@ -489,6 +598,111 @@ export function AuthModal({mode, onChangeMode, onClose, onNotify}: AuthModalProp
                 <span className="text-[11px] text-ink-muted">Gemerkt</span>
               </div>
             </div>
+
+            {user.role === 'admin' && (
+              <div className="bg-canvas border border-accent/25 rounded-xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
+                    <Shield className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+                    <span>Admin-Bereich · Ränge verwalten</span>
+                  </span>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => void loadManagedAccounts()}
+                      disabled={accountsLoading}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted hover:text-ink disabled:opacity-50 transition-colors"
+                    >
+                      <RefreshCw
+                        className={`w-3 h-3 ${accountsLoading ? 'animate-spin' : ''}`}
+                        aria-hidden="true"
+                      />
+                      <span>Aktualisieren</span>
+                    </button>
+                    {onOpenAdminPanel && (
+                      <button
+                        type="button"
+                        onClick={onOpenAdminPanel}
+                        className="h-7 px-2.5 rounded-lg bg-ink text-white hover:bg-ink/90 text-[11px] font-semibold whitespace-nowrap transition-colors"
+                      >
+                        Großes Admin-Panel ↗
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {accountsError && (
+                  <p className="text-[11px] text-coral-err bg-coral-soft border border-red-200 rounded-lg px-2.5 py-1.5">
+                    {accountsError}
+                  </p>
+                )}
+
+                {managedAccounts.length > 4 && (
+                  <input
+                    type="search"
+                    value={accountFilter}
+                    onChange={(e) => setAccountFilter(e.target.value)}
+                    placeholder="Konto oder Rang suchen …"
+                    aria-label="Konto oder Rang suchen"
+                    className="w-full h-8 rounded-lg border border-border bg-white px-2.5 text-xs text-ink focus:outline-none focus:border-accent"
+                  />
+                )}
+
+                {accountsLoading && managedAccounts.length === 0 ? (
+                  <p className="text-xs text-ink-subtle py-2">Konten werden geladen …</p>
+                ) : visibleAccounts.length === 0 ? (
+                  <p className="text-xs text-ink-subtle py-2">Keine passenden Konten gefunden.</p>
+                ) : (
+                  <div className="max-h-56 overflow-y-auto space-y-2 pr-0.5">
+                    {visibleAccounts.map((acc) => {
+                      const isPrimaryAdmin = acc.username.toLowerCase() === 'admin';
+                      const isBusy = updatingRoleId === acc.id;
+                      return (
+                        <div
+                          key={acc.id}
+                          className="bg-white border border-border rounded-lg px-3 py-2 flex items-center justify-between gap-2.5"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-semibold text-ink truncate">
+                                {acc.displayName}
+                              </span>
+                              <span className="text-[11px] font-mono text-ink-subtle truncate">
+                                @{acc.username}
+                              </span>
+                            </div>
+                            <span className="text-[11px] text-ink-muted tabular-nums">
+                              {acc.points} Pkt · {acc.solved} gelöst
+                            </span>
+                          </div>
+
+                          {isPrimaryAdmin ? (
+                            <span className="shrink-0 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold bg-accent-soft text-accent border border-accent/25">
+                              <Shield className="w-3 h-3" aria-hidden="true" />
+                              <span>Admin (fest)</span>
+                            </span>
+                          ) : (
+                            <select
+                              aria-label={`Rang für ${acc.username}`}
+                              value={acc.role}
+                              disabled={isBusy}
+                              onChange={(e) =>
+                                void handleRoleChange(acc.id, e.target.value as UserRole)
+                              }
+                              className="h-8 rounded-lg border border-border bg-canvas px-2 text-xs font-semibold text-ink focus:outline-none focus:border-accent disabled:opacity-50"
+                            >
+                              <option value="schueler">Schüler</option>
+                              <option value="lehrer">Lehrer</option>
+                              <option value="admin">Admin</option>
+                            </select>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="bg-canvas border border-border rounded-xl p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">

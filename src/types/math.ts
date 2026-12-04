@@ -102,12 +102,60 @@ export interface LearningProgress {
   mistakeLog: MistakeEntry[];
 }
 
+export type UserRole = 'admin' | 'lehrer' | 'schueler';
+
 export interface UserProfile {
   id: string;
   username: string;
   displayName: string;
+  role: UserRole;
   createdAt: string;
   progress: LearningProgress;
+}
+
+export interface AccountSummary {
+  id: string;
+  username: string;
+  displayName: string;
+  role: UserRole;
+  createdAt: string;
+  solved: number;
+  points: number;
+}
+
+export interface AdminUserDetail extends AccountSummary {
+  weeklyGoal: number;
+  streakDays: number;
+  activeDatesCount: number;
+  bookmarksCount: number;
+  mistakesCount: number;
+  lastTopic?: TopicReference;
+  topicProgress: Record<string, number>;
+  mistakeLog: MistakeEntry[];
+}
+
+export interface PlatformAnnouncement {
+  enabled: boolean;
+  tone: 'info' | 'hint' | 'important';
+  title: string;
+  message: string;
+  updatedAt: string;
+}
+
+export interface PlatformSettings {
+  allowRegistration: boolean;
+  defaultWeeklyGoal: number;
+  showGuestNotice: boolean;
+  announcement: PlatformAnnouncement;
+}
+
+export interface AdminAuditEntry {
+  id: string;
+  timestamp: string;
+  actorUsername: string;
+  action: string;
+  target?: string;
+  details: string;
 }
 
 export type ActiveToolModal = 'formulas' | 'calculator' | null;

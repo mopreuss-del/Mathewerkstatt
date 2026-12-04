@@ -115,7 +115,9 @@ export function TopBar({
           <button
             type="button"
             onClick={onOpenAuth}
-            aria-label={`Profil von ${user.displayName} öffnen`}
+            aria-label={`Profil von ${user.displayName} öffnen (${
+              user.role === 'admin' ? 'Admin' : user.role === 'lehrer' ? 'Lehrer' : 'Schüler'
+            })`}
             className="h-10 pl-1.5 pr-3 rounded-xl border border-border bg-white hover:border-border-strong hover:bg-surface-muted/50 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0"
           >
             <span className="w-7 h-7 rounded-full bg-indigo-soft text-indigo-math font-display font-bold text-xs grid place-items-center">
@@ -123,6 +125,17 @@ export function TopBar({
             </span>
             <span className="hidden sm:inline text-xs font-semibold text-ink max-w-[120px] truncate">
               {user.displayName}
+            </span>
+            <span
+              className={`hidden md:inline-block rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                user.role === 'admin'
+                  ? 'bg-accent-soft text-accent'
+                  : user.role === 'lehrer'
+                    ? 'bg-indigo-soft text-indigo-math'
+                    : 'bg-surface-muted text-ink-muted'
+              }`}
+            >
+              {user.role === 'admin' ? 'Admin' : user.role === 'lehrer' ? 'Lehrer' : 'Schüler'}
             </span>
           </button>
         ) : (

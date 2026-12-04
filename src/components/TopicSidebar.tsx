@@ -1,4 +1,4 @@
-import {Home, ChevronRight, BookOpen, UserCog, X, Star} from 'lucide-react';
+import {Home, ChevronRight, BookOpen, Shield, UserCog, X, Star} from 'lucide-react';
 import {catalog, slug} from '../data/catalog';
 import {useAuth} from '../context/AuthContext';
 
@@ -6,10 +6,12 @@ interface TopicSidebarProps {
   isOpen: boolean;
   onClose: () => void;
   isDashboard: boolean;
+  isAdminView?: boolean;
   activeCategory: string;
   activeItem: string;
   searchQuery: string;
   onGoHome: () => void;
+  onOpenAdmin?: () => void;
   onSelectTopic: (category: string, item: string) => void;
   onOpenFormulas: () => void;
   onOpenAuth: () => void;
@@ -19,10 +21,12 @@ export function TopicSidebar({
   isOpen,
   onClose,
   isDashboard,
+  isAdminView = false,
   activeCategory,
   activeItem,
   searchQuery,
   onGoHome,
+  onOpenAdmin,
   onSelectTopic,
   onOpenFormulas,
   onOpenAuth,
@@ -75,6 +79,24 @@ export function TopicSidebar({
           <Home className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>Übersicht</span>
         </button>
+
+        {isAuthenticated && user?.role === 'admin' && onOpenAdmin && (
+          <button
+            type="button"
+            onClick={() => {
+              onOpenAdmin();
+              onClose();
+            }}
+            className={`mt-1 w-full rounded-xl px-3 py-2.5 flex items-center gap-2.5 text-sm font-semibold transition-colors whitespace-nowrap ${
+              isAdminView
+                ? 'bg-accent-soft text-accent'
+                : 'text-ink-muted hover:bg-surface-muted/70 hover:text-ink'
+            }`}
+          >
+            <Shield className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Admin-Panel</span>
+          </button>
+        )}
 
         <div className="mt-5 mb-2 px-3 flex items-center justify-between">
           <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
@@ -183,7 +205,13 @@ export function TopicSidebar({
             <UserCog className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span className="truncate">
               {isAuthenticated && user
-                ? `Profil · ${user.username}`
+                ? `Profil · ${user.username} (${
+                    user.role === 'admin'
+                      ? 'Admin'
+                      : user.role === 'lehrer'
+                        ? 'Lehrer'
+                        : 'Schüler'
+                  })`
                 : 'Profil & Anmeldung'}
             </span>
           </button>
