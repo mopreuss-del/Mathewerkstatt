@@ -109,6 +109,7 @@ export interface UserProfile {
   username: string;
   displayName: string;
   role: UserRole;
+  authProvider?: 'google' | 'password';
   createdAt: string;
   progress: LearningProgress;
 }

@@ -1,0 +1,451 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Deny all unmatched reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // === Global Hardened Primitives ===
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidClaimId(id) {
+      return id is string && id.size() == 66 && id.matches('^n_[a-f0-9]{64}$');
+    }
+
+    function adminNameClaimHash() {
+      return 'n_8c6976e5b5410415bde908bd4dee15dfb167a9c873fc4bb8a81f6f2ab448a918';
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isSyntheticPasswordUser() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 34
+        && request.auth.token.email.size() <= 55
+        && request.auth.token.email.matches('^[a-z0-9_.\\-]{3,24}@konto\\.mathewerkstatt\\.invalid$');
+    }
+
+    function isCloudUser() {
+      return isVerifiedUser() || isSyntheticPasswordUser();
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'mopreuss@outlook.de';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isCloudUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isOwner(userId) {
+      return isCloudUser() && request.auth.uid == userId;
+    }
+
+    function isRegistrationOpen() {
+      return !exists(/databases/$(database)/documents/settings/platform)
+        || get(/databases/$(database)/documents/settings/platform).data.allowRegistration == true;
+    }
+
+    // === Validation Blueprints (Static only — never use existing() or diff()) ===
+    function isValidLastTopic(lt) {
+      return lt is map
+        && lt.keys().hasAll(['category', 'item'])
+        && lt.keys().hasOnly(['category', 'item'])
+        && lt.category is string && lt.category.size() >= 1 && lt.category.size() <= 80
+        && lt.item is string && lt.item.size() >= 1 && lt.item.size() <= 80;
+    }
+
+    function isValidMistakeEntry(m) {
+      return m is map
+        && m.keys().hasAll(['category', 'item', 'questionIndex'])
+        && m.keys().hasOnly(['category', 'item', 'questionIndex'])
+        && m.category is string && m.category.size() >= 1 && m.category.size() <= 80
+        && m.item is string && m.item.size() >= 1 && m.item.size() <= 80
+        && m.questionIndex is int && m.questionIndex >= 0 && m.questionIndex <= 200;
+    }
+
+    function isValidProgress(p) {
+      return p is map
+        && p.keys().hasAll([
+          'solved',
+          'points',
+          'weeklyGoal',
+          'streakDays',
+          'activeDates',
+          'bookmarks',
+          'topicProgress',
+          'mistakeLog'
+        ])
+        && p.keys().hasOnly([
+          'solved',
+          'points',
+          'weeklyGoal',
+          'streakDays',
+          'activeDates',
+          'bookmarks',
+          'topicProgress',
+          'mistakeLog',
+          'lastTopic'
+        ])
+        && p.solved is int && p.solved >= 0 && p.solved <= 100000
+        && p.points is int && p.points >= 0 && p.points <= 1000000
+        && p.weeklyGoal is int && p.weeklyGoal >= 1 && p.weeklyGoal <= 20
+        && p.streakDays is int && p.streakDays >= 0 && p.streakDays <= 3650
+        && p.activeDates is list && p.activeDates.size() <= 400
+        && (p.activeDates.size() == 0 || (p.activeDates[0] is string && p.activeDates[0].size() == 10))
+        && p.bookmarks is list && p.bookmarks.size() <= 120
+        && (p.bookmarks.size() == 0 || (p.bookmarks[0] is string && p.bookmarks[0].size() >= 1 && p.bookmarks[0].size() <= 80))
+        && p.topicProgress is map && p.topicProgress.size() <= 120
+        && p.mistakeLog is list && p.mistakeLog.size() <= 60
+        && (p.mistakeLog.size() == 0 || isValidMistakeEntry(p.mistakeLog[0]))
+        && (!('lastTopic' in p) || isValidLastTopic(p.lastTopic));
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data is map
+        && data.keys().hasAll([
+          'uid',
+          'username',
+          'usernameLower',
+          'usernameClaimId',
+          'displayName',
+          'displayNameLower',
+          'displayNameClaimId',
+          'role',
+          'authProvider',
+          'createdAt',
+          'updatedAt',
+          'progress'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'username',
+          'usernameLower',
+          'usernameClaimId',
+          'displayName',
+          'displayNameLower',
+          'displayNameClaimId',
+          'role',
+          'authProvider',
+          'createdAt',
+          'updatedAt',
+          'progress'
+        ])
+        && isValidId(data.uid) && data.uid == userId
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 24
+        && data.username.matches('^[a-zA-Z0-9_.\\-]{3,24}$')
+        && data.usernameLower is string && data.usernameLower.size() >= 3 && data.usernameLower.size() <= 24
+        && data.usernameLower.matches('^[a-z0-9_.\\-]{3,24}$')
+        && data.usernameLower == data.username.lower()
+        && isValidClaimId(data.usernameClaimId)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 32
+        && data.displayNameLower is string && data.displayNameLower.size() >= 1 && data.displayNameLower.size() <= 32
+        && data.displayNameLower == data.displayName.trim().lower()
+        && isValidClaimId(data.displayNameClaimId)
+        && data.role in ['admin', 'lehrer', 'schueler']
+        && data.authProvider in ['google', 'password']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidProgress(data.progress);
+    }
+
+    function isValidNameClaim(data) {
+      return data is map
+        && data.keys().hasAll(['ownerId', 'kind', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'kind', 'createdAt'])
+        && isValidId(data.ownerId)
+        && data.kind in ['username', 'display', 'both']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminGrant(data, userId) {
+      return data is map
+        && data.keys().hasAll(['uid', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'grantedBy', 'createdAt'])
+        && isValidId(data.uid) && data.uid == userId
+        && isValidId(data.grantedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAnnouncement(ann) {
+      return ann is map
+        && ann.keys().hasAll(['enabled', 'tone', 'title', 'message', 'updatedAt'])
+        && ann.keys().hasOnly(['enabled', 'tone', 'title', 'message', 'updatedAt'])
+        && ann.enabled is bool
+        && ann.tone in ['info', 'hint', 'important']
+        && ann.title is string && ann.title.size() <= 80
+        && ann.message is string && ann.message.size() <= 280
+        && ann.updatedAt is string && ann.updatedAt.size() <= 40;
+    }
+
+    function isValidPlatformSettings(data) {
+      return data is map
+        && data.keys().hasAll([
+          'allowRegistration',
+          'defaultWeeklyGoal',
+          'showGuestNotice',
+          'announcement',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'allowRegistration',
+          'defaultWeeklyGoal',
+          'showGuestNotice',
+          'announcement',
+          'updatedAt'
+        ])
+        && data.allowRegistration is bool
+        && data.defaultWeeklyGoal is int && data.defaultWeeklyGoal >= 1 && data.defaultWeeklyGoal <= 20
+        && data.showGuestNotice is bool
+        && isValidAnnouncement(data.announcement)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditEntry(data) {
+      return data is map
+        && data.keys().hasAll(['actorUid', 'actorUsername', 'action', 'details', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'actorUsername', 'action', 'target', 'details', 'createdAt'])
+        && isValidId(data.actorUid)
+        && data.actorUsername is string && data.actorUsername.size() >= 1 && data.actorUsername.size() <= 32
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 64
+        && (!('target' in data) || (data.target is string && data.target.size() >= 1 && data.target.size() <= 32))
+        && data.details is string && data.details.size() >= 1 && data.details.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    function hasValidAtomicClaim(claimId, expectedOwnerId) {
+      return existsAfter(/databases/$(database)/documents/nameClaims/$(claimId))
+        && getAfter(/databases/$(database)/documents/nameClaims/$(claimId)).data.ownerId == expectedOwnerId;
+    }
+
+    function claimMatchesUsersDocAfter(claimId, userId) {
+      return existsAfter(/databases/$(database)/documents/users/$(userId))
+        && (
+          getAfter(/databases/$(database)/documents/users/$(userId)).data.usernameClaimId == claimId
+          || getAfter(/databases/$(database)/documents/users/$(userId)).data.displayNameClaimId == claimId
+        );
+    }
+
+    // === /users/{userId} ===
+    match /users/{userId} {
+      allow get: if isCloudUser() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isCloudUser()
+        && isValidId(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Existing Admin or verified Bootstrapped Admin
+          (
+            (incoming().usernameLower != 'admin' || incoming().role == 'admin')
+            && (incoming().displayNameLower != 'admin' || incoming().usernameLower == 'admin')
+            && isAdmin()
+            && hasValidAtomicClaim(incoming().usernameClaimId, userId)
+            && hasValidAtomicClaim(incoming().displayNameClaimId, userId)
+          )
+          ||
+          // Tier 2: Learner self-registration (strictly schueler, never reserved admin name)
+          (
+            isOwner(userId)
+            && incoming().role == 'schueler'
+            && incoming().usernameLower != 'admin'
+            && incoming().displayNameLower != 'admin'
+            && incoming().usernameClaimId != adminNameClaimHash()
+            && incoming().displayNameClaimId != adminNameClaimHash()
+            && (
+              (incoming().authProvider == 'google' && isVerifiedUser())
+              || (
+                incoming().authProvider == 'password'
+                && isSyntheticPasswordUser()
+                && request.auth.token.email == incoming().usernameLower + '@konto.mathewerkstatt.invalid'
+              )
+            )
+            && isRegistrationOpen()
+            && hasValidAtomicClaim(incoming().usernameClaimId, userId)
+            && hasValidAtomicClaim(incoming().displayNameClaimId, userId)
+          )
+        );
+
+      allow update: if isCloudUser()
+        && isValidId(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().username == existing().username
+        && incoming().usernameLower == existing().usernameLower
+        && incoming().usernameClaimId == existing().usernameClaimId
+        && incoming().authProvider == existing().authProvider
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Owner updates learning progress
+          (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['progress', 'updatedAt'])
+          )
+          ||
+          // Action 2: Owner updates own displayName (atomic uniqueness check) and/or weeklyGoal
+          (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'displayNameLower',
+              'displayNameClaimId',
+              'progress',
+              'updatedAt'
+            ])
+            && (incoming().displayNameLower != 'admin' || existing().usernameLower == 'admin')
+            && (incoming().displayNameClaimId != adminNameClaimHash() || existing().usernameLower == 'admin')
+            && (
+              incoming().displayNameClaimId == existing().displayNameClaimId
+              || hasValidAtomicClaim(incoming().displayNameClaimId, userId)
+            )
+          )
+          ||
+          // Action 3: Admin edits profile, role, or resets progress (primary admin protected)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'displayNameLower',
+              'displayNameClaimId',
+              'role',
+              'progress',
+              'updatedAt'
+            ])
+            && (existing().usernameLower != 'admin' || incoming().role == 'admin')
+            && (incoming().displayNameLower != 'admin' || existing().usernameLower == 'admin')
+            && (incoming().displayNameClaimId != adminNameClaimHash() || existing().usernameLower == 'admin')
+            && isAdmin()
+            && (
+              incoming().displayNameClaimId == existing().displayNameClaimId
+              || hasValidAtomicClaim(incoming().displayNameClaimId, userId)
+            )
+          )
+        );
+
+      allow delete: if isCloudUser()
+        && isValidId(userId)
+        && userId != request.auth.uid
+        && existing().usernameLower != 'admin'
+        && isAdmin();
+    }
+
+    // === /nameClaims/{claimId} ===
+    match /nameClaims/{claimId} {
+      // Single-doc hashed existence check only; contains no PII. List is strictly forbidden.
+      allow get: if isCloudUser() && isValidClaimId(claimId);
+      allow list: if false;
+
+      allow create: if isCloudUser()
+        && isValidClaimId(claimId)
+        && isValidNameClaim(incoming())
+        && incoming().createdAt == request.time
+        && (
+          (
+            incoming().ownerId == request.auth.uid
+            && claimId != adminNameClaimHash()
+            && claimMatchesUsersDocAfter(claimId, request.auth.uid)
+          )
+          || isAdmin()
+        );
+
+      allow update: if isCloudUser()
+        && isValidClaimId(claimId)
+        && isValidNameClaim(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['kind'])
+        && (existing().ownerId == request.auth.uid || isAdmin());
+
+      allow delete: if isCloudUser()
+        && isValidClaimId(claimId)
+        && (
+          (
+            existing().ownerId == request.auth.uid
+            && existing().kind == 'display'
+            && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.displayNameClaimId != claimId
+          )
+          || isAdmin()
+        );
+    }
+
+    // === /admins/{userId} ===
+    match /admins/{userId} {
+      allow get: if isCloudUser() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isCloudUser()
+        && isValidId(userId)
+        && isValidAdminGrant(incoming(), userId)
+        && incoming().grantedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && isAdmin()
+        && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+      allow update: if false;
+
+      allow delete: if isCloudUser()
+        && isValidId(userId)
+        && userId != request.auth.uid
+        && isAdmin()
+        && (
+          !exists(/databases/$(database)/documents/users/$(userId))
+          || get(/databases/$(database)/documents/users/$(userId)).data.usernameLower != 'admin'
+        );
+    }
+
+    // === /settings/{settingId} ===
+    match /settings/{settingId} {
+      // Public non-PII configuration doc so guests see announcement banner & registration status.
+      allow get: if settingId == 'platform';
+      allow list: if false;
+
+      allow create, update: if isCloudUser()
+        && settingId == 'platform'
+        && isValidPlatformSettings(incoming())
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow delete: if false;
+    }
+
+    // === /auditLog/{entryId} ===
+    match /auditLog/{entryId} {
+      allow get: if isCloudUser() && isValidId(entryId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isCloudUser()
+        && isValidId(entryId)
+        && isValidAuditEntry(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && isAdmin();
+
+      allow update: if false;
+
+      allow delete: if isCloudUser() && isValidId(entryId) && isAdmin();
+    }
+  }
+}

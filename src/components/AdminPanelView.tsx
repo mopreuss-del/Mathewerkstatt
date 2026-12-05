@@ -7,6 +7,7 @@ import {
   BookOpen,
   Check,
   Download,
+  ExternalLink,
   FileText,
   KeyRound,
   Megaphone,
@@ -24,6 +25,10 @@ import {
 } from 'lucide-react';
 import {catalog, questionCount, slug} from '../data/catalog';
 import {useAuth} from '../context/AuthContext';
+import {
+  FIREBASE_CONSOLE_AUTH_PROVIDERS_URL,
+  FIREBASE_CONSOLE_USERS_URL,
+} from '../utils/cloudAccounts';
 import type {
   AdminAuditEntry,
   AdminUserDetail,
@@ -91,7 +96,6 @@ export function AdminPanelView({
     adminListUsers,
     adminCreateUser,
     adminUpdateUser,
-    adminResetUserPassword,
     adminDeleteUser,
     updatePlatformSettings,
     adminGetAuditLog,
@@ -104,6 +108,7 @@ export function AdminPanelView({
   const [loadingAccounts, setLoadingAccounts] = useState(true);
   const [loadingAudit, setLoadingAudit] = useState(false);
   const [panelError, setPanelError] = useState<string | null>(null);
+  const [panelErrorCode, setPanelErrorCode] = useState<string | null>(null);
 
   // Accounts filter & create form
   const [searchText, setSearchText] = useState('');
@@ -121,8 +126,6 @@ export function AdminPanelView({
   const [editDisplayName, setEditDisplayName] = useState('');
   const [editWeeklyGoal, setEditWeeklyGoal] = useState(5);
   const [editBusy, setEditBusy] = useState(false);
-  const [resetPwValue, setResetPwValue] = useState('');
-  const [resetPwBusy, setResetPwBusy] = useState(false);
   const [confirmResetProgressId, setConfirmResetProgressId] = useState<string | null>(null);
   const [confirmDeleteUserId, setConfirmDeleteUserId] = useState<string | null>(null);
 
@@ -188,7 +191,6 @@ export function AdminPanelView({
     if (selectedUser) {
       setEditDisplayName(selectedUser.displayName);
       setEditWeeklyGoal(selectedUser.weeklyGoal);
-      setResetPwValue('');
       setConfirmResetProgressId(null);
       setConfirmDeleteUserId(null);
     }
@@ -364,6 +366,7 @@ export function AdminPanelView({
   const handleCreateUserSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setPanelError(null);
+    setPanelErrorCode(null);
     const cleanUser = newUsername.trim();
     if (!/^[a-zA-Z0-9_.-]{3,24}$/.test(cleanUser)) {
       setPanelError('Benutzername: 3–24 Zeichen (Buchstaben, Zahlen, _, ., -).');
@@ -383,6 +386,7 @@ export function AdminPanelView({
     setCreateBusy(false);
     if (!res.ok) {
       setPanelError(res.error);
+      setPanelErrorCode(res.code ?? null);
       return;
     }
     setAccounts((prev) => [...prev, res.account]);
@@ -412,26 +416,6 @@ export function AdminPanelView({
     setAccounts((prev) => prev.map((a) => (a.id === selectedUser.id ? res.account : a)));
     void loadAudit();
     onNotify(`Konto @${selectedUser.username} aktualisiert.`);
-  };
-
-  const handleResetUserPassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedUser) return;
-    setPanelError(null);
-    if (resetPwValue.length < 8) {
-      setPanelError('Das neue Passwort muss mindestens 8 Zeichen lang sein.');
-      return;
-    }
-    setResetPwBusy(true);
-    const res = await adminResetUserPassword(selectedUser.id, resetPwValue);
-    setResetPwBusy(false);
-    if (!res.ok) {
-      setPanelError(res.error);
-      return;
-    }
-    setResetPwValue('');
-    void loadAudit();
-    onNotify(`Passwort für @${selectedUser.username} neu gesetzt.`);
   };
 
   const handleResetProgress = async (target: AdminUserDetail) => {
@@ -681,17 +665,33 @@ export function AdminPanelView({
       {panelError && (
         <div
           role="alert"
-          className="rounded-xl border border-red-200 bg-coral-soft px-4 py-3 text-xs text-coral-err flex items-center justify-between gap-3"
+          className="rounded-xl border border-red-200 bg-coral-soft px-4 py-3 text-xs text-coral-err flex items-start justify-between gap-3"
         >
-          <span className="inline-flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>{panelError}</span>
-          </span>
+          <div className="space-y-1">
+            <span className="inline-flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{panelError}</span>
+            </span>
+            {panelErrorCode === 'password-provider-disabled' && (
+              <a
+                href={FIREBASE_CONSOLE_AUTH_PROVIDERS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 pl-6 font-semibold underline hover:opacity-80"
+              >
+                <span>In Firebase Console aktivieren</span>
+                <ExternalLink className="w-3 h-3" aria-hidden="true" />
+              </a>
+            )}
+          </div>
           <button
             type="button"
-            onClick={() => setPanelError(null)}
+            onClick={() => {
+              setPanelError(null);
+              setPanelErrorCode(null);
+            }}
             aria-label="Fehlermeldung schließen"
-            className="text-coral-err hover:opacity-75"
+            className="text-coral-err hover:opacity-75 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -1056,32 +1056,27 @@ export function AdminPanelView({
                     </button>
                   </form>
 
-                  <form
-                    onSubmit={handleResetUserPassword}
-                    className="pt-4 border-t border-border space-y-2.5"
-                  >
+                  <div className="pt-4 border-t border-border space-y-1.5">
                     <h4 className="font-display font-bold text-sm text-ink inline-flex items-center gap-1.5">
                       <KeyRound className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
-                      <span>Passwort für @{selectedUser.username} neu setzen</span>
+                      <span>Passwort-Verwaltung (Cloud)</span>
                     </h4>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <input
-                        type="password"
-                        value={resetPwValue}
-                        onChange={(e) => setResetPwValue(e.target.value)}
-                        placeholder="Neues Passwort (mind. 8 Zeichen)"
-                        aria-label="Neues Passwort setzen"
-                        className="flex-1 min-w-[200px] h-10 rounded-xl border border-border bg-canvas px-3 text-xs text-ink focus:outline-none focus:border-accent focus:bg-white"
-                      />
-                      <button
-                        type="submit"
-                        disabled={resetPwBusy}
-                        className="h-10 px-4 rounded-xl bg-accent text-white hover:bg-accent-hover disabled:opacity-60 text-xs font-semibold whitespace-nowrap"
+                    <p className="text-xs text-ink-muted leading-relaxed">
+                      Aus Sicherheitsgründen werden Cloud-Passwörter direkt von Firebase geschützt.
+                      Lernende können ihr eigenes Passwort im Profil ändern; als Projektinhaber
+                      verwaltest du Anmeldedaten bei Bedarf in der{' '}
+                      <a
+                        href={FIREBASE_CONSOLE_USERS_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-semibold text-accent hover:text-accent-hover inline-flex items-center gap-0.5 underline"
                       >
-                        {resetPwBusy ? 'Setzt …' : 'Passwort setzen'}
-                      </button>
-                    </div>
-                  </form>
+                        <span>Firebase Console</span>
+                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                      </a>
+                      .
+                    </p>
+                  </div>
 
                   {/* Danger actions with inline confirmation */}
                   <div className="pt-4 border-t border-border flex flex-wrap items-center gap-2.5">

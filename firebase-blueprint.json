@@ -1,0 +1,249 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Cloud-persisted user profile, role assignment, unique name claim references, and learning progress for Mathewerkstatt.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Authentication UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "description": "Unique login username chosen by the user or admin.",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9_.\\-]{3,24}$"
+        },
+        "usernameLower": {
+          "type": "string",
+          "description": "Lowercase canonical version of username.",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_.\\-]{3,24}$"
+        },
+        "usernameClaimId": {
+          "type": "string",
+          "description": "SHA-256 document ID inside /nameClaims reserving usernameLower.",
+          "minLength": 66,
+          "maxLength": 66,
+          "pattern": "^n_[a-f0-9]{64}$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Unique display name shown in the learning workspace.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "displayNameLower": {
+          "type": "string",
+          "description": "Lowercase trimmed canonical version of displayName.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "displayNameClaimId": {
+          "type": "string",
+          "description": "SHA-256 document ID inside /nameClaims reserving displayNameLower.",
+          "minLength": 66,
+          "maxLength": 66,
+          "pattern": "^n_[a-f0-9]{64}$"
+        },
+        "role": {
+          "type": "string",
+          "description": "Role-based access rank assigned to the account.",
+          "enum": ["admin", "lehrer", "schueler"]
+        },
+        "authProvider": {
+          "type": "string",
+          "description": "Sign-in method backing the account.",
+          "enum": ["google", "password"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the cloud account was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last account or progress update."
+        },
+        "progress": {
+          "type": "object",
+          "description": "Bounded learning progress map (solved, points, weeklyGoal, streakDays, activeDates, bookmarks, topicProgress, mistakeLog, optional lastTopic)."
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "usernameLower",
+        "usernameClaimId",
+        "displayName",
+        "displayNameLower",
+        "displayNameClaimId",
+        "role",
+        "authProvider",
+        "createdAt",
+        "updatedAt",
+        "progress"
+      ]
+    },
+    "NameClaim": {
+      "title": "NameClaim",
+      "description": "Hashed uniqueness reservation record ensuring every username and display name can only be claimed once globally.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID that owns this claimed name hash.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "description": "Whether the claim reserves a username, displayName, or both.",
+          "enum": ["username", "display", "both"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the claim was reserved."
+        }
+      },
+      "required": ["ownerId", "kind", "createdAt"]
+    },
+    "AdminGrant": {
+      "title": "AdminGrant",
+      "description": "Trusted RBAC document granting Admin privileges to a specific user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "UID of the user granted admin privileges.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "grantedBy": {
+          "type": "string",
+          "description": "UID of the administrator who created the grant.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin rights were granted."
+        }
+      },
+      "required": ["uid", "grantedBy", "createdAt"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Global platform configuration and optional start-page announcement banner managed by admins.",
+      "type": "object",
+      "properties": {
+        "allowRegistration": {
+          "type": "boolean",
+          "description": "Controls whether learners may self-register new accounts."
+        },
+        "defaultWeeklyGoal": {
+          "type": "integer",
+          "description": "Default weekly task goal (1-20) applied to newly created accounts."
+        },
+        "showGuestNotice": {
+          "type": "boolean",
+          "description": "Controls whether the guest mode prompt appears on the dashboard."
+        },
+        "announcement": {
+          "type": "object",
+          "description": "Start-page announcement banner (enabled, tone, title <= 80, message <= 280, updatedAt)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest settings update."
+        }
+      },
+      "required": [
+        "allowRegistration",
+        "defaultWeeklyGoal",
+        "showGuestNotice",
+        "announcement",
+        "updatedAt"
+      ]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Immutable admin panel audit record logging account, role, and settings mutations.",
+      "type": "object",
+      "properties": {
+        "actorUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the administrator performing the action.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorUsername": {
+          "type": "string",
+          "description": "Username of the administrator performing the action.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "action": {
+          "type": "string",
+          "description": "Short label describing the administrative action.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "target": {
+          "type": "string",
+          "description": "Optional target username affected by the action.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "details": {
+          "type": "string",
+          "description": "Human-readable details of the action.",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the audit record was logged."
+        }
+      },
+      "required": ["actorUid", "actorUsername", "action", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {"$ref": "#/entities/UserAccount"},
+      "description": "Private user account profiles and learning progress keyed by Firebase Auth UID."
+    },
+    "/nameClaims/{claimId}": {
+      "schema": {"$ref": "#/entities/NameClaim"},
+      "description": "Hashed uniqueness claims preventing duplicate usernames or display names across all accounts."
+    },
+    "/admins/{userId}": {
+      "schema": {"$ref": "#/entities/AdminGrant"},
+      "description": "Trusted admin role documents checked by Firestore security rules."
+    },
+    "/settings/{settingId}": {
+      "schema": {"$ref": "#/entities/PlatformSettings"},
+      "description": "Global platform configuration (single document /settings/platform)."
+    },
+    "/auditLog/{entryId}": {
+      "schema": {"$ref": "#/entities/AuditLogEntry"},
+      "description": "Admin-only audit log recording administrative changes."
+    }
+  }
+}

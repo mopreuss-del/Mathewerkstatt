@@ -1,26 +1,38 @@
-import {createContext, useCallback, useContext, useEffect, useMemo, useState} from 'react';
+import {onAuthStateChanged} from 'firebase/auth';
+import type {User as FirebaseUser} from 'firebase/auth';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type {ReactNode} from 'react';
 import {slug} from '../data/catalog';
+import {auth, isFirebaseConfigured} from '../firebase';
 import {
-  changeLocalAccountPassword,
-  clearLocalAuditLog,
-  createLocalAdminUser,
-  deleteLocalAdminUser,
-  getLocalPlatformSettings,
-  listLocalAccounts,
-  listLocalAdminUsers,
-  listLocalAuditLog,
-  loginLocalAccount,
-  logoutLocalSession,
-  registerLocalAccount,
-  resetLocalAdminPassword,
-  restoreLocalSession,
-  saveLocalAccountProgress,
-  setLocalAccountRole,
-  updateLocalAccountProfile,
-  updateLocalAdminUser,
-  updateLocalPlatformSettings,
-} from '../utils/localAccounts';
+  DEFAULT_CLOUD_SETTINGS,
+  changeCloudOwnPassword,
+  cloudAdminClearAuditLog,
+  cloudAdminCreateUser,
+  cloudAdminDeleteUser,
+  cloudAdminListAuditLog,
+  cloudAdminListUsers,
+  cloudAdminUpdateSettings,
+  cloudAdminUpdateUser,
+  ensureGoogleCloudProfile,
+  loadCloudPlatformSettings,
+  loadCloudUserProfile,
+  loginWithGoogleCloud,
+  loginWithPasswordCloud,
+  logoutCloud,
+  registerWithPasswordCloud,
+  saveCloudProgress,
+  updateCloudOwnProfile,
+} from '../utils/cloudAccounts';
+import type {CloudAuthResult} from '../utils/cloudAccounts';
 import {computeStreakStatus, sanitizeDateKeys, toLocalDateKey} from '../utils/streak';
 import type {StreakComputation} from '../utils/streak';
 import type {
@@ -34,45 +46,11 @@ import type {
   UserRole,
 } from '../types/math';
 
-const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
-  allowRegistration: true,
-  defaultWeeklyGoal: 5,
-  showGuestNotice: true,
-  announcement: {
-    enabled: false,
-    tone: 'info',
-    title: '',
-    message: '',
-    updatedAt: '',
-  },
-};
-
 function normalizeUserRole(username: string, role: unknown): UserRole {
   if (username.trim().toLowerCase() === 'admin') return 'admin';
   if (role === 'admin' || role === 'lehrer' || role === 'schueler') return role;
   return 'schueler';
 }
-
-function normalizeUserProfile(raw: UserProfile): UserProfile {
-  return {
-    ...raw,
-    role: normalizeUserRole(raw.username, raw.role),
-    progress: normalizeProgress(raw.progress),
-  };
-}
-
-const GUEST_STORAGE_KEY = 'mathewerkstatt-guest-progress-v2';
-
-const DEFAULT_GUEST_PROGRESS: LearningProgress = {
-  solved: 0,
-  points: 0,
-  weeklyGoal: 5,
-  streakDays: 0,
-  activeDates: [],
-  bookmarks: [],
-  topicProgress: {},
-  mistakeLog: [],
-};
 
 function normalizeProgress(raw: Partial<LearningProgress> | null | undefined): LearningProgress {
   const activeDates = sanitizeDateKeys(raw?.activeDates || []);
@@ -104,10 +82,31 @@ function normalizeProgress(raw: Partial<LearningProgress> | null | undefined): L
     bookmarks: Array.isArray(raw?.bookmarks) ? raw.bookmarks : [],
     topicProgress:
       raw?.topicProgress && typeof raw.topicProgress === 'object' ? raw.topicProgress : {},
-    lastTopic,
+    ...(lastTopic ? {lastTopic} : {}),
     mistakeLog,
   };
 }
+
+function normalizeUserProfile(raw: UserProfile): UserProfile {
+  return {
+    ...raw,
+    role: normalizeUserRole(raw.username, raw.role),
+    progress: normalizeProgress(raw.progress),
+  };
+}
+
+const GUEST_STORAGE_KEY = 'mathewerkstatt-guest-progress-v2';
+
+const DEFAULT_GUEST_PROGRESS: LearningProgress = {
+  solved: 0,
+  points: 0,
+  weeklyGoal: 5,
+  streakDays: 0,
+  activeDates: [],
+  bookmarks: [],
+  topicProgress: {},
+  mistakeLog: [],
+};
 
 function loadGuestProgress(): LearningProgress {
   try {
@@ -128,57 +127,45 @@ function saveGuestProgress(progress: LearningProgress): void {
   }
 }
 
-async function parseJsonSafe<T>(res: Response): Promise<T | null> {
-  const ct = res.headers.get('content-type') || '';
-  if (!ct.includes('application/json')) return null;
-  try {
-    return (await res.json()) as T;
-  } catch {
-    return null;
-  }
-}
-
 interface AuthContextValue {
   user: UserProfile | null;
   isAuthenticated: boolean;
+  authReady: boolean;
+  cloudEnabled: boolean;
   isSyncing: boolean;
   backendAvailable: boolean | null;
   progress: LearningProgress;
   streakStatus: StreakComputation;
   platformSettings: PlatformSettings;
+  loginWithGoogle: (keepGuestProgress?: boolean) => Promise<CloudAuthResult<{created: boolean}>>;
   register: (payload: {
     username: string;
     password: string;
     displayName?: string;
     keepGuestProgress?: boolean;
-  }) => Promise<{ok: true} | {ok: false; error: string}>;
-  login: (payload: {
-    username: string;
-    password: string;
-  }) => Promise<{ok: true} | {ok: false; error: string}>;
+  }) => Promise<CloudAuthResult>;
+  login: (payload: {username: string; password: string}) => Promise<CloudAuthResult>;
   logout: () => Promise<void>;
   updateProfile: (payload: {
     displayName?: string;
     weeklyGoal?: number;
-  }) => Promise<{ok: true} | {ok: false; error: string}>;
+  }) => Promise<CloudAuthResult>;
   changePassword: (payload: {
     currentPassword: string;
     newPassword: string;
-  }) => Promise<{ok: true} | {ok: false; error: string}>;
-  listUsers: () => Promise<{ok: true; users: AccountSummary[]} | {ok: false; error: string}>;
+  }) => Promise<CloudAuthResult>;
+  listUsers: () => Promise<CloudAuthResult<{users: AccountSummary[]}>>;
   updateUserRole: (
     targetUserId: string,
     role: UserRole,
-  ) => Promise<{ok: true; account: AccountSummary} | {ok: false; error: string}>;
-  adminListUsers: () => Promise<
-    {ok: true; users: AdminUserDetail[]} | {ok: false; error: string}
-  >;
+  ) => Promise<CloudAuthResult<{account: AccountSummary}>>;
+  adminListUsers: () => Promise<CloudAuthResult<{users: AdminUserDetail[]}>>;
   adminCreateUser: (payload: {
     username: string;
     password: string;
     displayName?: string;
     role: UserRole;
-  }) => Promise<{ok: true; account: AdminUserDetail} | {ok: false; error: string}>;
+  }) => Promise<CloudAuthResult<{account: AdminUserDetail}>>;
   adminUpdateUser: (
     targetUserId: string,
     payload: {
@@ -187,21 +174,14 @@ interface AuthContextValue {
       role?: UserRole;
       resetProgress?: boolean;
     },
-  ) => Promise<{ok: true; account: AdminUserDetail} | {ok: false; error: string}>;
-  adminResetUserPassword: (
-    targetUserId: string,
-    newPassword: string,
-  ) => Promise<{ok: true} | {ok: false; error: string}>;
-  adminDeleteUser: (targetUserId: string) => Promise<{ok: true} | {ok: false; error: string}>;
+  ) => Promise<CloudAuthResult<{account: AdminUserDetail}>>;
+  adminResetUserPassword: (targetUserId: string, newPassword: string) => Promise<CloudAuthResult>;
+  adminDeleteUser: (targetUserId: string) => Promise<CloudAuthResult>;
   updatePlatformSettings: (
     nextSettings: Partial<PlatformSettings>,
-  ) => Promise<{ok: true; settings: PlatformSettings} | {ok: false; error: string}>;
-  adminGetAuditLog: () => Promise<
-    {ok: true; entries: AdminAuditEntry[]} | {ok: false; error: string}
-  >;
-  adminClearAuditLog: () => Promise<
-    {ok: true; entries: AdminAuditEntry[]} | {ok: false; error: string}
-  >;
+  ) => Promise<CloudAuthResult<{settings: PlatformSettings}>>;
+  adminGetAuditLog: () => Promise<CloudAuthResult<{entries: AdminAuditEntry[]}>>;
+  adminClearAuditLog: () => Promise<CloudAuthResult<{entries: AdminAuditEntry[]}>>;
   recordSolvedTask: (category: string, item: string, questionIndex: number, maxCount: number) => void;
   recordWrongTask: (category: string, item: string, questionIndex: number) => void;
   setLastTopic: (category: string, item: string) => void;
@@ -212,15 +192,17 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({children}: {children: ReactNode}) {
-  // Server token is kept strictly in React memory; HttpOnly cookie persists server reloads
-  const [token, setToken] = useState<string | null>(null);
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [guestProgress, setGuestProgress] = useState<LearningProgress>(loadGuestProgress);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [backendAvailable, setBackendAvailable] = useState<boolean | null>(null);
-  const [platformSettings, setPlatformSettings] = useState<PlatformSettings>(
-    DEFAULT_PLATFORM_SETTINGS,
-  );
+  const [platformSettings, setPlatformSettings] =
+    useState<PlatformSettings>(DEFAULT_CLOUD_SETTINGS);
+
+  const authOpInFlightRef = useRef(false);
+  const pendingSaveTimerRef = useRef<number | null>(null);
+  const pendingSavePayloadRef = useRef<{uid: string; progress: LearningProgress} | null>(null);
 
   const progress = useMemo(
     () => normalizeProgress(user ? user.progress : guestProgress),
@@ -232,383 +214,246 @@ export function AuthProvider({children}: {children: ReactNode}) {
     [progress.activeDates],
   );
 
-  const buildAuthHeaders = useCallback(
-    (activeToken: string | null, withJson = true): Record<string, string> => {
-      const headers: Record<string, string> = {
-        'X-Requested-With': 'Mathewerkstatt',
-      };
-      if (withJson) {
-        headers['Content-Type'] = 'application/json';
+  const flushPendingProgressSave = useCallback(async () => {
+    if (pendingSaveTimerRef.current !== null) {
+      window.clearTimeout(pendingSaveTimerRef.current);
+      pendingSaveTimerRef.current = null;
+    }
+    const pending = pendingSavePayloadRef.current;
+    if (!pending) return;
+    pendingSavePayloadRef.current = null;
+    if (!auth.currentUser || auth.currentUser.uid !== pending.uid) return;
+    setIsSyncing(true);
+    try {
+      await saveCloudProgress(pending.uid, pending.progress);
+    } catch {
+      // Structured Firestore error already logged by handleFirestoreError
+    } finally {
+      setIsSyncing(false);
+    }
+  }, []);
+
+  const scheduleProgressSave = useCallback(
+    (uid: string, nextProgress: LearningProgress) => {
+      pendingSavePayloadRef.current = {uid, progress: nextProgress};
+      if (pendingSaveTimerRef.current !== null) {
+        window.clearTimeout(pendingSaveTimerRef.current);
       }
-      if (activeToken) {
-        headers.Authorization = `Bearer ${activeToken}`;
-      }
-      return headers;
+      pendingSaveTimerRef.current = window.setTimeout(() => {
+        void flushPendingProgressSave();
+      }, 1000);
     },
-    [],
+    [flushPendingProgressSave],
   );
 
+  // Flush any buffered progress update when tab goes hidden
   useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        void flushPendingProgressSave();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [flushPendingProgressSave]);
+
+  // Load global platform settings once on boot
+  useEffect(() => {
+    if (!isFirebaseConfigured) return;
     let active = true;
     (async () => {
       try {
-        const res = await fetch('./api/health', {credentials: 'include'});
-        const data = await parseJsonSafe<{ok?: boolean}>(res);
-        if (!active) return;
-        if (res.ok && data?.ok) {
-          setBackendAvailable(true);
-          const [sessionRes, settingsRes] = await Promise.all([
-            fetch('./api/auth/session', {credentials: 'include'}),
-            fetch('./api/settings', {credentials: 'include'}),
-          ]);
-          const sessionData = await parseJsonSafe<{authenticated?: boolean; user?: UserProfile}>(
-            sessionRes,
-          );
-          const settingsData = await parseJsonSafe<{settings?: PlatformSettings}>(settingsRes);
-          if (!active) return;
-          if (settingsRes.ok && settingsData?.settings) {
-            setPlatformSettings(settingsData.settings);
-          }
-          if (sessionRes.ok && sessionData?.authenticated && sessionData.user) {
-            setUser(normalizeUserProfile(sessionData.user));
-          }
-          return;
-        }
+        const settings = await loadCloudPlatformSettings();
+        if (active) setPlatformSettings(settings);
       } catch {
-        // Fall through to static browser-local mode
-      }
-      if (!active) return;
-      setBackendAvailable(false);
-      setPlatformSettings(getLocalPlatformSettings());
-      const localUser = restoreLocalSession();
-      if (localUser) {
-        setUser(normalizeUserProfile(localUser));
+        // Keep defaults if offline
       }
     })();
-
     return () => {
       active = false;
     };
   }, []);
 
-  const probeBackend = useCallback(async (): Promise<boolean> => {
-    if (backendAvailable !== null) {
-      return backendAvailable;
+  // Subscribe to Firebase Auth state changes
+  useEffect(() => {
+    if (!isFirebaseConfigured) {
+      setAuthReady(true);
+      return;
     }
-    try {
-      const res = await fetch('./api/health', {credentials: 'include'});
-      const data = await parseJsonSafe<{ok?: boolean}>(res);
-      const available = Boolean(res.ok && data?.ok);
-      setBackendAvailable(available);
-      return available;
-    } catch {
-      setBackendAvailable(false);
-      return false;
-    }
-  }, [backendAvailable]);
-
-  const syncProgressToServer = useCallback(
-    async (nextProgress: LearningProgress, activeToken: string | null) => {
-      setIsSyncing(true);
+    let active = true;
+    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      if (!active) return;
+      setFirebaseUser(fbUser);
+      if (authOpInFlightRef.current) {
+        return;
+      }
+      if (!fbUser) {
+        setUser(null);
+        setAuthReady(true);
+        return;
+      }
       try {
-        const res = await fetch('./api/profile/progress', {
-          method: 'PATCH',
-          credentials: 'include',
-          headers: buildAuthHeaders(activeToken, true),
-          body: JSON.stringify(nextProgress),
-        });
-        if (res.ok) {
-          const data = await parseJsonSafe<{user: UserProfile}>(res);
-          if (data?.user) {
-            setUser(normalizeUserProfile(data.user));
+        const loaded = await loadCloudUserProfile(fbUser);
+        if (!active) return;
+        if (loaded) {
+          setUser(normalizeUserProfile(loaded.profile));
+        } else if (fbUser.providerData.some((p) => p.providerId === 'google.com')) {
+          const ensured = await ensureGoogleCloudProfile(fbUser);
+          if (!active) return;
+          if (ensured.ok) {
+            setUser(normalizeUserProfile(ensured.user));
+          } else {
+            setUser(null);
           }
+        } else {
+          // Account document was deleted by an Admin -> end stale session
+          await logoutCloud().catch(() => undefined);
+          if (active) setUser(null);
         }
       } catch {
-        // Keep optimistic state if offline briefly
+        if (active) setUser(null);
       } finally {
-        setIsSyncing(false);
+        if (active) setAuthReady(true);
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const loginWithGoogle: AuthContextValue['loginWithGoogle'] = useCallback(
+    async (keepGuestProgress = true) => {
+      if (!isFirebaseConfigured) {
+        return {ok: false, error: 'Die Cloud-Datenbank ist nicht konfiguriert.'};
+      }
+      authOpInFlightRef.current = true;
+      try {
+        const seed = keepGuestProgress ? guestProgress : undefined;
+        const res = await loginWithGoogleCloud(seed);
+        if (!res.ok) return res;
+        setFirebaseUser(auth.currentUser);
+        setUser(normalizeUserProfile(res.user));
+        setAuthReady(true);
+        return {ok: true, created: res.created};
+      } finally {
+        authOpInFlightRef.current = false;
       }
     },
-    [buildAuthHeaders],
+    [guestProgress],
   );
 
   const register: AuthContextValue['register'] = useCallback(
     async ({username, password, displayName, keepGuestProgress}) => {
-      const seedProgress = keepGuestProgress ? guestProgress : undefined;
-      const hasServer = await probeBackend();
-
-      if (!hasServer) {
-        const res = await registerLocalAccount({
+      if (!isFirebaseConfigured) {
+        return {ok: false, error: 'Die Cloud-Datenbank ist nicht konfiguriert.'};
+      }
+      authOpInFlightRef.current = true;
+      try {
+        const res = await registerWithPasswordCloud({
           username,
           password,
           displayName,
-          initialProgress: seedProgress,
+          initialProgress: keepGuestProgress ? guestProgress : undefined,
         });
         if (!res.ok) return res;
+        setFirebaseUser(auth.currentUser);
         setUser(normalizeUserProfile(res.user));
+        setAuthReady(true);
         return {ok: true};
-      }
-
-      try {
-        const res = await fetch('./api/auth/register', {
-          method: 'POST',
-          credentials: 'include',
-          headers: buildAuthHeaders(null, true),
-          body: JSON.stringify({
-            username,
-            password,
-            displayName,
-            initialProgress: seedProgress,
-          }),
-        });
-        const data = await parseJsonSafe<{token?: string; user?: UserProfile; error?: string}>(res);
-        if (!data) {
-          setBackendAvailable(false);
-          const localRes = await registerLocalAccount({
-            username,
-            password,
-            displayName,
-            initialProgress: seedProgress,
-          });
-          if (!localRes.ok) return localRes;
-          setUser(normalizeUserProfile(localRes.user));
-          return {ok: true};
-        }
-        if (!res.ok || !data.token || !data.user) {
-          return {ok: false, error: data.error || 'Registrierung fehlgeschlagen.'};
-        }
-        setBackendAvailable(true);
-        setToken(data.token);
-        setUser(normalizeUserProfile(data.user));
-        return {ok: true};
-      } catch {
-        return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
+      } finally {
+        authOpInFlightRef.current = false;
       }
     },
-    [guestProgress, probeBackend, buildAuthHeaders],
+    [guestProgress],
   );
 
-  const login: AuthContextValue['login'] = useCallback(
-    async ({username, password}) => {
-      const hasServer = await probeBackend();
-
-      if (!hasServer) {
-        const res = await loginLocalAccount({username, password});
-        if (!res.ok) return res;
-        setUser(normalizeUserProfile(res.user));
-        return {ok: true};
-      }
-
-      try {
-        const res = await fetch('./api/auth/login', {
-          method: 'POST',
-          credentials: 'include',
-          headers: buildAuthHeaders(null, true),
-          body: JSON.stringify({username, password}),
-        });
-        const data = await parseJsonSafe<{token?: string; user?: UserProfile; error?: string}>(res);
-        if (!data) {
-          setBackendAvailable(false);
-          const localRes = await loginLocalAccount({username, password});
-          if (!localRes.ok) return localRes;
-          setUser(normalizeUserProfile(localRes.user));
-          return {ok: true};
-        }
-        if (!res.ok || !data.token || !data.user) {
-          return {ok: false, error: data.error || 'Anmeldung fehlgeschlagen.'};
-        }
-        setBackendAvailable(true);
-        setToken(data.token);
-        setUser(normalizeUserProfile(data.user));
-        return {ok: true};
-      } catch {
-        return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
-      }
-    },
-    [probeBackend, buildAuthHeaders],
-  );
+  const login: AuthContextValue['login'] = useCallback(async ({username, password}) => {
+    if (!isFirebaseConfigured) {
+      return {ok: false, error: 'Die Cloud-Datenbank ist nicht konfiguriert.'};
+    }
+    authOpInFlightRef.current = true;
+    try {
+      const res = await loginWithPasswordCloud({username, password});
+      if (!res.ok) return res;
+      setFirebaseUser(auth.currentUser);
+      setUser(normalizeUserProfile(res.user));
+      setAuthReady(true);
+      return {ok: true};
+    } finally {
+      authOpInFlightRef.current = false;
+    }
+  }, []);
 
   const logout = useCallback(async () => {
-    const activeToken = token;
-    setToken(null);
+    await flushPendingProgressSave();
     setUser(null);
-    logoutLocalSession();
-    if (backendAvailable !== false) {
-      try {
-        await fetch('./api/auth/logout', {
-          method: 'POST',
-          credentials: 'include',
-          headers: buildAuthHeaders(activeToken, false),
-        });
-      } catch {
-        // Ignore network errors on logout
-      }
+    setFirebaseUser(null);
+    try {
+      await logoutCloud();
+    } catch {
+      // Ignore network errors on sign-out
     }
-  }, [token, backendAvailable, buildAuthHeaders]);
+  }, [flushPendingProgressSave]);
 
   const updateProfile: AuthContextValue['updateProfile'] = useCallback(
     async (payload) => {
-      if (!user) {
+      const fbUser = auth.currentUser || firebaseUser;
+      if (!user || !fbUser) {
         return {ok: false, error: 'Bitte melde dich zuerst an.'};
       }
-      if (backendAvailable === false) {
-        const localRes = updateLocalAccountProfile(user.id, payload);
-        if (!localRes.ok) return localRes;
-        setUser(normalizeUserProfile(localRes.user));
-        return {ok: true};
-      }
-      try {
-        const res = await fetch('./api/profile', {
-          method: 'PATCH',
-          credentials: 'include',
-          headers: buildAuthHeaders(token, true),
-          body: JSON.stringify(payload),
-        });
-        const data = await parseJsonSafe<{user?: UserProfile; error?: string}>(res);
-        if (!data || !res.ok || !data.user) {
-          return {ok: false, error: data?.error || 'Profil konnte nicht aktualisiert werden.'};
-        }
-        setUser(normalizeUserProfile(data.user));
-        return {ok: true};
-      } catch {
-        return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
-      }
+      await flushPendingProgressSave();
+      const res = await updateCloudOwnProfile(fbUser, payload);
+      if (!res.ok) return res;
+      setUser(normalizeUserProfile(res.user));
+      return {ok: true};
     },
-    [token, user, backendAvailable, buildAuthHeaders],
+    [user, firebaseUser, flushPendingProgressSave],
   );
 
   const changePassword: AuthContextValue['changePassword'] = useCallback(
     async ({currentPassword, newPassword}) => {
-      if (!user) {
+      if (!user || !auth.currentUser) {
         return {ok: false, error: 'Bitte melde dich zuerst an.'};
       }
-      if (backendAvailable === false) {
-        return changeLocalAccountPassword(user.id, currentPassword, newPassword);
-      }
-      try {
-        const res = await fetch('./api/profile/password', {
-          method: 'PATCH',
-          credentials: 'include',
-          headers: buildAuthHeaders(token, true),
-          body: JSON.stringify({currentPassword, newPassword}),
-        });
-        const data = await parseJsonSafe<{ok?: boolean; error?: string}>(res);
-        if (!data || !res.ok || !data.ok) {
-          return {ok: false, error: data?.error || 'Passwort konnte nicht geändert werden.'};
-        }
-        return {ok: true};
-      } catch {
-        return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
-      }
+      return changeCloudOwnPassword(currentPassword, newPassword);
     },
-    [token, user, backendAvailable, buildAuthHeaders],
-  );
-
-  const listUsers: AuthContextValue['listUsers'] = useCallback(async () => {
-    if (!user || user.role !== 'admin') {
-      return {ok: false, error: 'Nur Konten mit Admin-Rechten dürfen die Kontoliste einsehen.'};
-    }
-    if (backendAvailable === false) {
-      return listLocalAccounts(user.id);
-    }
-    try {
-      const res = await fetch('./api/admin/users', {
-        method: 'GET',
-        credentials: 'include',
-        headers: buildAuthHeaders(token, false),
-      });
-      const data = await parseJsonSafe<{users?: AccountSummary[]; error?: string}>(res);
-      if (!data || !res.ok || !Array.isArray(data.users)) {
-        return {ok: false, error: data?.error || 'Kontenliste konnte nicht geladen werden.'};
-      }
-      return {ok: true, users: data.users};
-    } catch {
-      return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
-    }
-  }, [token, user, backendAvailable, buildAuthHeaders]);
-
-  const updateUserRole: AuthContextValue['updateUserRole'] = useCallback(
-    async (targetUserId, role) => {
-      if (!user || user.role !== 'admin') {
-        return {ok: false, error: 'Nur Konten mit Admin-Rechten dürfen Ränge ändern.'};
-      }
-      if (backendAvailable === false) {
-        const localRes = setLocalAccountRole(user.id, targetUserId, role);
-        if (localRes.ok && targetUserId === user.id) {
-          setUser((prev) => (prev ? {...prev, role: localRes.account.role} : prev));
-        }
-        return localRes;
-      }
-      try {
-        const res = await fetch(`./api/admin/users/${encodeURIComponent(targetUserId)}/role`, {
-          method: 'PATCH',
-          credentials: 'include',
-          headers: buildAuthHeaders(token, true),
-          body: JSON.stringify({role}),
-        });
-        const data = await parseJsonSafe<{account?: AccountSummary; error?: string}>(res);
-        if (!data || !res.ok || !data.account) {
-          return {ok: false, error: data?.error || 'Rang konnte nicht geändert werden.'};
-        }
-        if (targetUserId === user.id) {
-          setUser((prev) => (prev ? {...prev, role: data.account!.role} : prev));
-        }
-        return {ok: true, account: data.account};
-      } catch {
-        return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
-      }
-    },
-    [token, user, backendAvailable, buildAuthHeaders],
+    [user],
   );
 
   const adminListUsers: AuthContextValue['adminListUsers'] = useCallback(async () => {
     if (!user || user.role !== 'admin') {
       return {ok: false, error: 'Nur Konten mit Admin-Rechten dürfen die Kontoliste einsehen.'};
     }
-    if (backendAvailable === false) {
-      return listLocalAdminUsers(user.id);
-    }
-    try {
-      const res = await fetch('./api/admin/users', {
-        method: 'GET',
-        credentials: 'include',
-        headers: buildAuthHeaders(token, false),
-      });
-      const data = await parseJsonSafe<{users?: AdminUserDetail[]; error?: string}>(res);
-      if (!data || !res.ok || !Array.isArray(data.users)) {
-        return {ok: false, error: data?.error || 'Kontenliste konnte nicht geladen werden.'};
-      }
-      return {ok: true, users: data.users};
-    } catch {
-      return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
-    }
-  }, [token, user, backendAvailable, buildAuthHeaders]);
+    return cloudAdminListUsers();
+  }, [user]);
+
+  const listUsers: AuthContextValue['listUsers'] = useCallback(async () => {
+    const res = await adminListUsers();
+    if (!res.ok) return res;
+    const summaries: AccountSummary[] = res.users.map((u) => ({
+      id: u.id,
+      username: u.username,
+      displayName: u.displayName,
+      role: u.role,
+      createdAt: u.createdAt,
+      solved: u.solved,
+      points: u.points,
+    }));
+    return {ok: true, users: summaries};
+  }, [adminListUsers]);
 
   const adminCreateUser: AuthContextValue['adminCreateUser'] = useCallback(
     async (payload) => {
       if (!user || user.role !== 'admin') {
         return {ok: false, error: 'Nur Konten mit Admin-Rechten dürfen Konten anlegen.'};
       }
-      if (backendAvailable === false) {
-        return createLocalAdminUser(user.id, payload);
-      }
-      try {
-        const res = await fetch('./api/admin/users', {
-          method: 'POST',
-          credentials: 'include',
-          headers: buildAuthHeaders(token, true),
-          body: JSON.stringify(payload),
-        });
-        const data = await parseJsonSafe<{account?: AdminUserDetail; error?: string}>(res);
-        if (!data || !res.ok || !data.account) {
-          return {ok: false, error: data?.error || 'Konto konnte nicht angelegt werden.'};
-        }
-        return {ok: true, account: data.account};
-      } catch {
-        return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
-      }
+      return cloudAdminCreateUser(user.id, user.username, payload);
     },
-    [token, user, backendAvailable, buildAuthHeaders],
+    [user],
   );
 
   const adminUpdateUser: AuthContextValue['adminUpdateUser'] = useCallback(
@@ -616,72 +461,49 @@ export function AuthProvider({children}: {children: ReactNode}) {
       if (!user || user.role !== 'admin') {
         return {ok: false, error: 'Nur Konten mit Admin-Rechten dürfen Konten bearbeiten.'};
       }
-      if (backendAvailable === false) {
-        const localRes = updateLocalAdminUser(user.id, targetUserId, payload);
-        if (localRes.ok && targetUserId === user.id) {
-          const refreshed = restoreLocalSession();
-          if (refreshed) setUser(normalizeUserProfile(refreshed));
-        }
-        return localRes;
+      if (targetUserId === user.id) {
+        await flushPendingProgressSave();
       }
-      try {
-        const res = await fetch(`./api/admin/users/${encodeURIComponent(targetUserId)}`, {
-          method: 'PATCH',
-          credentials: 'include',
-          headers: buildAuthHeaders(token, true),
-          body: JSON.stringify(payload),
-        });
-        const data = await parseJsonSafe<{account?: AdminUserDetail; error?: string}>(res);
-        if (!data || !res.ok || !data.account) {
-          return {ok: false, error: data?.error || 'Konto konnte nicht aktualisiert werden.'};
-        }
-        if (targetUserId === user.id) {
-          const profRes = await fetch('./api/profile', {
-            method: 'GET',
-            credentials: 'include',
-            headers: buildAuthHeaders(token, false),
-          });
-          const profData = await parseJsonSafe<{user?: UserProfile}>(profRes);
-          if (profRes.ok && profData?.user) {
-            setUser(normalizeUserProfile(profData.user));
-          }
-        }
-        return {ok: true, account: data.account};
-      } catch {
-        return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
+      const res = await cloudAdminUpdateUser(user.id, user.username, targetUserId, payload);
+      if (res.ok && targetUserId === user.id && auth.currentUser) {
+        const refreshed = await loadCloudUserProfile(auth.currentUser);
+        if (refreshed) setUser(normalizeUserProfile(refreshed.profile));
       }
+      return res;
     },
-    [token, user, backendAvailable, buildAuthHeaders],
+    [user, flushPendingProgressSave],
+  );
+
+  const updateUserRole: AuthContextValue['updateUserRole'] = useCallback(
+    async (targetUserId, role) => {
+      const res = await adminUpdateUser(targetUserId, {role});
+      if (!res.ok) return res;
+      const acc = res.account;
+      return {
+        ok: true,
+        account: {
+          id: acc.id,
+          username: acc.username,
+          displayName: acc.displayName,
+          role: acc.role,
+          createdAt: acc.createdAt,
+          solved: acc.solved,
+          points: acc.points,
+        },
+      };
+    },
+    [adminUpdateUser],
   );
 
   const adminResetUserPassword: AuthContextValue['adminResetUserPassword'] = useCallback(
-    async (targetUserId, newPassword) => {
-      if (!user || user.role !== 'admin') {
-        return {ok: false, error: 'Nur Konten mit Admin-Rechten dürfen Passwörter zurücksetzen.'};
-      }
-      if (backendAvailable === false) {
-        return resetLocalAdminPassword(user.id, targetUserId, newPassword);
-      }
-      try {
-        const res = await fetch(
-          `./api/admin/users/${encodeURIComponent(targetUserId)}/password`,
-          {
-            method: 'PATCH',
-            credentials: 'include',
-            headers: buildAuthHeaders(token, true),
-            body: JSON.stringify({newPassword}),
-          },
-        );
-        const data = await parseJsonSafe<{ok?: boolean; error?: string}>(res);
-        if (!data || !res.ok || !data.ok) {
-          return {ok: false, error: data?.error || 'Passwort konnte nicht zurückgesetzt werden.'};
-        }
-        return {ok: true};
-      } catch {
-        return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
-      }
+    async () => {
+      return {
+        ok: false,
+        error:
+          'Bei Cloud-Konten können fremde Passwörter aus Sicherheitsgründen nicht direkt im Browser überschrieben werden. Passwörter lassen sich vom Nutzer selbst im Profil oder zentral in der Firebase Console verwalten.',
+      };
     },
-    [token, user, backendAvailable, buildAuthHeaders],
+    [],
   );
 
   const adminDeleteUser: AuthContextValue['adminDeleteUser'] = useCallback(
@@ -689,25 +511,9 @@ export function AuthProvider({children}: {children: ReactNode}) {
       if (!user || user.role !== 'admin') {
         return {ok: false, error: 'Nur Konten mit Admin-Rechten dürfen Konten löschen.'};
       }
-      if (backendAvailable === false) {
-        return deleteLocalAdminUser(user.id, targetUserId);
-      }
-      try {
-        const res = await fetch(`./api/admin/users/${encodeURIComponent(targetUserId)}`, {
-          method: 'DELETE',
-          credentials: 'include',
-          headers: buildAuthHeaders(token, false),
-        });
-        const data = await parseJsonSafe<{ok?: boolean; error?: string}>(res);
-        if (!data || !res.ok || !data.ok) {
-          return {ok: false, error: data?.error || 'Konto konnte nicht gelöscht werden.'};
-        }
-        return {ok: true};
-      } catch {
-        return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
-      }
+      return cloudAdminDeleteUser(user.id, user.username, targetUserId);
     },
-    [token, user, backendAvailable, buildAuthHeaders],
+    [user],
   );
 
   const updatePlatformSettings: AuthContextValue['updatePlatformSettings'] = useCallback(
@@ -715,98 +521,55 @@ export function AuthProvider({children}: {children: ReactNode}) {
       if (!user || user.role !== 'admin') {
         return {ok: false, error: 'Nur Konten mit Admin-Rechten dürfen Einstellungen ändern.'};
       }
-      if (backendAvailable === false) {
-        const localRes = updateLocalPlatformSettings(user.id, nextSettings);
-        if (localRes.ok) {
-          setPlatformSettings(localRes.settings);
-        }
-        return localRes;
+      const res = await cloudAdminUpdateSettings(user.id, user.username, nextSettings);
+      if (res.ok) {
+        setPlatformSettings(res.settings);
       }
-      try {
-        const res = await fetch('./api/admin/settings', {
-          method: 'PATCH',
-          credentials: 'include',
-          headers: buildAuthHeaders(token, true),
-          body: JSON.stringify(nextSettings),
-        });
-        const data = await parseJsonSafe<{settings?: PlatformSettings; error?: string}>(res);
-        if (!data || !res.ok || !data.settings) {
-          return {ok: false, error: data?.error || 'Einstellungen konnten nicht gespeichert werden.'};
-        }
-        setPlatformSettings(data.settings);
-        return {ok: true, settings: data.settings};
-      } catch {
-        return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
-      }
+      return res;
     },
-    [token, user, backendAvailable, buildAuthHeaders],
+    [user],
   );
 
   const adminGetAuditLog: AuthContextValue['adminGetAuditLog'] = useCallback(async () => {
     if (!user || user.role !== 'admin') {
       return {ok: false, error: 'Nur Konten mit Admin-Rechten dürfen das Protokoll einsehen.'};
     }
-    if (backendAvailable === false) {
-      return listLocalAuditLog(user.id);
-    }
-    try {
-      const res = await fetch('./api/admin/audit', {
-        method: 'GET',
-        credentials: 'include',
-        headers: buildAuthHeaders(token, false),
-      });
-      const data = await parseJsonSafe<{entries?: AdminAuditEntry[]; error?: string}>(res);
-      if (!data || !res.ok || !Array.isArray(data.entries)) {
-        return {ok: false, error: data?.error || 'Protokoll konnte nicht geladen werden.'};
-      }
-      return {ok: true, entries: data.entries};
-    } catch {
-      return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
-    }
-  }, [token, user, backendAvailable, buildAuthHeaders]);
+    return cloudAdminListAuditLog();
+  }, [user]);
 
   const adminClearAuditLog: AuthContextValue['adminClearAuditLog'] = useCallback(async () => {
     if (!user || user.role !== 'admin') {
       return {ok: false, error: 'Nur Konten mit Admin-Rechten dürfen das Protokoll leeren.'};
     }
-    if (backendAvailable === false) {
-      return clearLocalAuditLog(user.id);
-    }
-    try {
-      const res = await fetch('./api/admin/audit', {
-        method: 'DELETE',
-        credentials: 'include',
-        headers: buildAuthHeaders(token, false),
-      });
-      const data = await parseJsonSafe<{entries?: AdminAuditEntry[]; error?: string}>(res);
-      if (!data || !res.ok || !Array.isArray(data.entries)) {
-        return {ok: false, error: data?.error || 'Protokoll konnte nicht geleert werden.'};
-      }
-      return {ok: true, entries: data.entries};
-    } catch {
-      return {ok: false, error: 'Verbindung zum Server fehlgeschlagen.'};
-    }
-  }, [token, user, backendAvailable, buildAuthHeaders]);
+    return cloudAdminClearAuditLog(user.id, user.username);
+  }, [user]);
 
   const commitProgress = useCallback(
     (updater: (prev: LearningProgress) => LearningProgress) => {
       if (user) {
-        const next = normalizeProgress(updater(normalizeProgress(user.progress)));
-        setUser((prev) => (prev ? {...prev, progress: next} : prev));
-        if (backendAvailable === false) {
-          saveLocalAccountProgress(user.id, next);
-        } else {
-          void syncProgressToServer(next, token);
-        }
+        setUser((prev) => {
+          if (!prev) return prev;
+          const base = normalizeProgress(prev.progress);
+          const next = normalizeProgress(updater(base));
+          if (JSON.stringify(base) === JSON.stringify(next)) {
+            return prev;
+          }
+          scheduleProgressSave(prev.id, next);
+          return {...prev, progress: next};
+        });
       } else {
         setGuestProgress((prev) => {
-          const next = normalizeProgress(updater(normalizeProgress(prev)));
+          const base = normalizeProgress(prev);
+          const next = normalizeProgress(updater(base));
+          if (JSON.stringify(base) === JSON.stringify(next)) {
+            return prev;
+          }
           saveGuestProgress(next);
           return next;
         });
       }
     },
-    [user, token, backendAvailable, syncProgressToServer],
+    [user, scheduleProgressSave],
   );
 
   const recordSolvedTask = useCallback(
@@ -903,11 +666,14 @@ export function AuthProvider({children}: {children: ReactNode}) {
       value={{
         user,
         isAuthenticated: Boolean(user),
+        authReady,
+        cloudEnabled: isFirebaseConfigured,
         isSyncing,
-        backendAvailable,
+        backendAvailable: isFirebaseConfigured,
         progress,
         streakStatus,
         platformSettings,
+        loginWithGoogle,
         register,
         login,
         logout,
