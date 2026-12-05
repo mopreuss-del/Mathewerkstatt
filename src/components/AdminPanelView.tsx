@@ -957,7 +957,8 @@ export function AdminPanelView({
                     </tr>
                   ) : (
                     filteredAccounts.map((acc) => {
-                      const isPrimaryAdmin = acc.username.toLowerCase() === 'admin';
+                      const isPrimaryAdmin =
+                        acc.username.toLowerCase() === 'admin' && acc.role === 'admin';
                       const isSelected = acc.id === selectedUserId;
                       return (
                         <tr
@@ -1190,7 +1191,10 @@ export function AdminPanelView({
                       </button>
                     )}
 
-                    {selectedUser.username.toLowerCase() !== 'admin' &&
+                    {!(
+                      selectedUser.username.toLowerCase() === 'admin' &&
+                      selectedUser.role === 'admin'
+                    ) &&
                       selectedUser.id !== user.id &&
                       (confirmDeleteUserId === selectedUser.id ? (
                         <div className="flex items-center gap-2">

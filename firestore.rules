@@ -27,9 +27,6 @@ service cloud.firestore {
       return id is string && id.size() == 66 && id.matches('^n_[a-f0-9]{64}$');
     }
 
-    function adminNameClaimHash() {
-      return 'n_8c6976e5b5410415bde908bd4dee15dfb167a9c873fc4bb8a81f6f2ab448a918';
-    }
 
     function isVerifiedUser() {
       return isSignedIn() && request.auth.token.email_verified == true;
@@ -259,21 +256,15 @@ service cloud.firestore {
         && (
           // Tier 1: Verified Bootstrapped Admin or existing Admin creating accounts
           (
-            (incoming().usernameLower != 'admin' || incoming().role == 'admin')
-            && (incoming().displayNameLower != 'admin' || incoming().usernameLower == 'admin')
-            && isAdmin()
+            isAdmin()
             && hasValidAtomicClaim(incoming().usernameClaimId, userId)
             && hasValidAtomicClaim(incoming().displayNameClaimId, userId)
           )
           ||
-          // Tier 2: Learner self-registration (strictly schueler, never reserved admin name)
+          // Tier 2: Learner self-registration (strictly schueler; unique name claims enforced atomically)
           (
             isOwner(userId)
             && incoming().role == 'schueler'
-            && incoming().usernameLower != 'admin'
-            && incoming().displayNameLower != 'admin'
-            && incoming().usernameClaimId != adminNameClaimHash()
-            && incoming().displayNameClaimId != adminNameClaimHash()
             && (
               (incoming().authProvider == 'google' && isVerifiedUser())
               || (incoming().authProvider == 'password' && isEmailPasswordUser())
@@ -311,15 +302,13 @@ service cloud.firestore {
               'progress',
               'updatedAt'
             ])
-            && (incoming().displayNameLower != 'admin' || existing().usernameLower == 'admin')
-            && (incoming().displayNameClaimId != adminNameClaimHash() || existing().usernameLower == 'admin')
             && (
               incoming().displayNameClaimId == existing().displayNameClaimId
               || hasValidAtomicClaim(incoming().displayNameClaimId, userId)
             )
           )
           ||
-          // Action 3: Admin edits profile, role, or resets progress (primary admin protected)
+          // Action 3: Admin edits profile, role, or resets progress (real primary admin protected from demotion)
           (
             incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName',
@@ -329,9 +318,7 @@ service cloud.firestore {
               'progress',
               'updatedAt'
             ])
-            && (existing().usernameLower != 'admin' || incoming().role == 'admin')
-            && (incoming().displayNameLower != 'admin' || existing().usernameLower == 'admin')
-            && (incoming().displayNameClaimId != adminNameClaimHash() || existing().usernameLower == 'admin')
+            && !(existing().usernameLower == 'admin' && existing().role == 'admin' && incoming().role != 'admin')
             && isAdmin()
             && (
               incoming().displayNameClaimId == existing().displayNameClaimId
@@ -343,7 +330,7 @@ service cloud.firestore {
       allow delete: if isCloudUser()
         && isValidId(userId)
         && userId != request.auth.uid
-        && existing().usernameLower != 'admin'
+        && !(existing().usernameLower == 'admin' && existing().role == 'admin')
         && isAdmin();
     }
 
@@ -360,7 +347,6 @@ service cloud.firestore {
         && (
           (
             incoming().ownerId == request.auth.uid
-            && claimId != adminNameClaimHash()
             && claimMatchesUsersDocAfter(claimId, request.auth.uid)
           )
           || isAdmin()
@@ -408,7 +394,10 @@ service cloud.firestore {
         && isAdmin()
         && (
           !exists(/databases/$(database)/documents/users/$(userId))
-          || get(/databases/$(database)/documents/users/$(userId)).data.usernameLower != 'admin'
+          || !(
+            get(/databases/$(database)/documents/users/$(userId)).data.usernameLower == 'admin'
+            && get(/databases/$(database)/documents/users/$(userId)).data.role == 'admin'
+          )
         );
     }
 

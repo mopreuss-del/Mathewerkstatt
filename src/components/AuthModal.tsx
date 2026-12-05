@@ -297,10 +297,6 @@ export function AuthModal({
       setError('Benutzername: 3–24 Zeichen (Buchstaben, Zahlen, _, ., -).');
       return;
     }
-    if (trimmedUser.toLowerCase() === 'admin' || displayName.trim().toLowerCase() === 'admin') {
-      setError('Der Name „admin“ ist reserviert. Bitte wähle einen anderen Namen.');
-      return;
-    }
     if (trimmedEmail && !isValidEmailFormat(trimmedEmail)) {
       setError('Bitte gib eine gültige E-Mail-Adresse ein oder lasse das Feld leer.');
       return;
@@ -967,6 +963,19 @@ export function AuthModal({
               </div>
             )}
 
+            {user.username.toLowerCase() === 'admin' &&
+              user.role !== 'admin' &&
+              !isPendingOwnerAdmin && (
+                <div className="rounded-xl border border-border bg-canvas px-4 py-3 text-xs text-ink-muted leading-relaxed">
+                  Dieses Konto hat aktuell den Rang{' '}
+                  <strong className="font-semibold text-ink">
+                    {ROLE_META[user.role].label}
+                  </strong>
+                  . Admin-Rechte werden aus Sicherheitsgründen automatisch nach Bestätigung der
+                  Projektinhaber-E-Mail oder durch einen bestehenden Admin freigeschaltet.
+                </div>
+              )}
+
             <div className="grid grid-cols-3 gap-2.5 text-center">
               <div className="bg-canvas border border-border rounded-xl p-3">
                 <strong className="block font-display text-base font-extrabold text-ink tabular-nums">
@@ -1044,7 +1053,8 @@ export function AuthModal({
                 ) : (
                   <div className="max-h-56 overflow-y-auto space-y-2 pr-0.5">
                     {visibleAccounts.map((acc) => {
-                      const isPrimaryAdmin = acc.username.toLowerCase() === 'admin';
+                      const isPrimaryAdmin =
+                        acc.username.toLowerCase() === 'admin' && acc.role === 'admin';
                       const isBusy = updatingRoleId === acc.id;
                       return (
                         <div

@@ -250,8 +250,7 @@ export function isPendingBootstrappedAdmin(fbUser: FirebaseUser | null | undefin
   );
 }
 
-function normalizeRole(username: string, role: unknown): UserRole {
-  if (username.trim().toLowerCase() === 'admin') return 'admin';
+function normalizeRole(role: unknown): UserRole {
   if (role === 'admin' || role === 'lehrer' || role === 'schueler') return role;
   return 'schueler';
 }
@@ -269,7 +268,7 @@ function docToUserProfile(
     id: data.uid,
     username: data.username,
     displayName: data.displayName,
-    role: normalizeRole(data.username, data.role),
+    role: normalizeRole(data.role),
     authProvider,
     email: realEmail,
     emailVerified: Boolean(realEmail && fbUser?.emailVerified),
@@ -284,7 +283,7 @@ function docToAdminDetail(data: FirestoreUserDoc): AdminUserDetail {
     id: data.uid,
     username: data.username,
     displayName: data.displayName,
-    role: normalizeRole(data.username, data.role),
+    role: normalizeRole(data.role),
     createdAt: timestampToIso(data.createdAt),
     solved: progress.solved,
     points: progress.points,
@@ -531,7 +530,10 @@ async function isClaimAvailable(claimId: string, allowOwnerId?: string): Promise
   return false;
 }
 
-function buildGoogleUsernameBase(fbUser: FirebaseUser): string {
+function buildAutoUsernameBase(fbUser: FirebaseUser): string {
+  if (isBootstrappedAdminAccount(fbUser)) {
+    return 'admin';
+  }
   const fromEmail = (fbUser.email || '').split('@')[0] || '';
   const fromName = fbUser.displayName || '';
   const source = (fromEmail || fromName || 'lerner')
@@ -541,12 +543,12 @@ function buildGoogleUsernameBase(fbUser: FirebaseUser): string {
     .replace(/^[._-]+|[._-]+$/g, '');
   let base = source.slice(0, 18);
   if (base.length < 3) base = `lerner_${fbUser.uid.slice(0, 4).toLowerCase()}`;
-  if (base === 'admin') base = 'admin_konto';
   return base;
 }
 
-export async function ensureGoogleCloudProfile(
+export async function ensureCloudProfileForAuthUser(
   fbUser: FirebaseUser,
+  authProvider: 'google' | 'password',
   guestProgress?: Partial<LearningProgress>,
 ): Promise<CloudAuthResult<{user: UserProfile; created: boolean}>> {
   try {
@@ -565,11 +567,11 @@ export async function ensureGoogleCloudProfile(
       };
     }
 
-    const baseUsername = buildGoogleUsernameBase(fbUser);
+    const baseUsername = buildAutoUsernameBase(fbUser);
     let chosenUsername = baseUsername;
     let usernameClaimId = await computeNameClaimId(chosenUsername);
     for (let attempt = 0; attempt < 8; attempt++) {
-      if (chosenUsername !== 'admin' && (await isClaimAvailable(usernameClaimId, fbUser.uid))) {
+      if (await isClaimAvailable(usernameClaimId, fbUser.uid)) {
         break;
       }
       const suffix =
@@ -580,11 +582,12 @@ export async function ensureGoogleCloudProfile(
       usernameClaimId = await computeNameClaimId(chosenUsername);
     }
 
-    const rawDisplay = (fbUser.displayName || chosenUsername).trim().slice(0, 32);
+    const rawDisplay = (
+      fbUser.displayName || (isBootstrap && chosenUsername === 'admin' ? 'Admin' : chosenUsername)
+    )
+      .trim()
+      .slice(0, 32);
     let chosenDisplay = rawDisplay.length >= 1 ? rawDisplay : chosenUsername;
-    if (chosenDisplay.toLowerCase() === 'admin' && chosenUsername.toLowerCase() !== 'admin') {
-      chosenDisplay = chosenUsername;
-    }
     let displayLower = chosenDisplay.trim().toLowerCase();
     let displayClaimId = await computeNameClaimId(displayLower);
     if (
@@ -610,7 +613,7 @@ export async function ensureGoogleCloudProfile(
       displayNameLower: displayLower,
       displayNameClaimId: displayClaimId,
       role,
-      authProvider: 'google',
+      authProvider,
       progress,
     };
 
@@ -659,6 +662,13 @@ export async function ensureGoogleCloudProfile(
   }
 }
 
+export async function ensureGoogleCloudProfile(
+  fbUser: FirebaseUser,
+  guestProgress?: Partial<LearningProgress>,
+): Promise<CloudAuthResult<{user: UserProfile; created: boolean}>> {
+  return ensureCloudProfileForAuthUser(fbUser, 'google', guestProgress);
+}
+
 export async function loginWithGoogleCloud(
   guestProgress?: Partial<LearningProgress>,
 ): Promise<CloudAuthResult<{user: UserProfile; created: boolean}>> {
@@ -691,12 +701,6 @@ export async function registerWithEmailCloud(payload: {
     return {
       ok: false,
       error: 'Benutzername: 3–24 Zeichen (Buchstaben, Zahlen, _, ., -).',
-    };
-  }
-  if (usernameLower === 'admin' || displayLower === 'admin') {
-    return {
-      ok: false,
-      error: 'Der Name „admin“ ist reserviert. Bitte wähle einen anderen Benutzernamen.',
     };
   }
   if (cleanDisplay.length < 1 || cleanDisplay.length > 32) {
@@ -870,6 +874,12 @@ export async function loginWithEmailCloud(payload: {
     const cred = await signInWithEmailAndPassword(auth, authEmail, payload.password);
     const loaded = await loadCloudUserProfile(cred.user);
     if (!loaded) {
+      if (isBootstrappedAdminAccount(cred.user)) {
+        const created = await ensureCloudProfileForAuthUser(cred.user, 'password');
+        if (created.ok) {
+          return {ok: true, user: created.user};
+        }
+      }
       await signOut(auth).catch(() => undefined);
       return {
         ok: false,
@@ -1003,9 +1013,6 @@ export async function updateCloudOwnProfile(
     const nextDisplayLower = nextDisplay.trim().toLowerCase();
     if (nextDisplay.length < 1) {
       return {ok: false, error: 'Bitte gib einen gültigen Anzeigenamen ein.'};
-    }
-    if (nextDisplayLower === 'admin' && current.usernameLower !== 'admin') {
-      return {ok: false, error: 'Der Anzeigename „admin“ ist reserviert.'};
     }
 
     const nextDisplayClaimId = await computeNameClaimId(nextDisplayLower);
@@ -1144,12 +1151,6 @@ export async function cloudAdminCreateUser(
       ok: false,
       error: 'Benutzername: 3–24 Zeichen (Buchstaben, Zahlen, _, ., -).',
     };
-  }
-  if (usernameLower === 'admin' && payload.role !== 'admin') {
-    return {ok: false, error: 'Der Benutzername „admin“ darf nur den Rang Admin haben.'};
-  }
-  if (displayLower === 'admin' && usernameLower !== 'admin') {
-    return {ok: false, error: 'Der Anzeigename „admin“ ist reserviert.'};
   }
   if (payload.password.length < 8) {
     return {ok: false, error: 'Das Start-Passwort muss mindestens 8 Zeichen lang sein.'};
@@ -1312,15 +1313,12 @@ export async function cloudAdminUpdateUser(
     const current = snap.data() as FirestoreUserDoc;
 
     const nextRole = payload.role ?? current.role;
-    if (current.usernameLower === 'admin' && nextRole !== 'admin') {
+    if (current.usernameLower === 'admin' && current.role === 'admin' && nextRole !== 'admin') {
       return {ok: false, error: 'Der Rang des Haupt-Admins kann nicht geändert werden.'};
     }
 
     const nextDisplay = (payload.displayName?.trim() || current.displayName).slice(0, 32);
     const nextDisplayLower = nextDisplay.trim().toLowerCase();
-    if (nextDisplayLower === 'admin' && current.usernameLower !== 'admin') {
-      return {ok: false, error: 'Der Anzeigename „admin“ ist reserviert.'};
-    }
 
     const nextDisplayClaimId = await computeNameClaimId(nextDisplayLower);
     const claimChanged = nextDisplayClaimId !== current.displayNameClaimId;
@@ -1448,7 +1446,7 @@ export async function cloudAdminDeleteUser(
       return {ok: false, error: 'Konto wurde nicht gefunden.'};
     }
     const target = snap.data() as FirestoreUserDoc;
-    if (target.usernameLower === 'admin') {
+    if (target.usernameLower === 'admin' && target.role === 'admin') {
       return {ok: false, error: 'Das Haupt-Admin-Konto kann nicht gelöscht werden.'};
     }
 

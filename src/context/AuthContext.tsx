@@ -22,7 +22,9 @@ import {
   cloudAdminListUsers,
   cloudAdminUpdateSettings,
   cloudAdminUpdateUser,
+  ensureCloudProfileForAuthUser,
   ensureGoogleCloudProfile,
+  isBootstrappedAdminAccount,
   loadCloudPlatformSettings,
   loadCloudUserProfile,
   loginWithEmailCloud,
@@ -49,8 +51,7 @@ import type {
   UserRole,
 } from '../types/math';
 
-function normalizeUserRole(username: string, role: unknown): UserRole {
-  if (username.trim().toLowerCase() === 'admin') return 'admin';
+function normalizeUserRole(role: unknown): UserRole {
   if (role === 'admin' || role === 'lehrer' || role === 'schueler') return role;
   return 'schueler';
 }
@@ -93,7 +94,7 @@ function normalizeProgress(raw: Partial<LearningProgress> | null | undefined): L
 function normalizeUserProfile(raw: UserProfile): UserProfile {
   return {
     ...raw,
-    role: normalizeUserRole(raw.username, raw.role),
+    role: normalizeUserRole(raw.role),
     progress: normalizeProgress(raw.progress),
   };
 }
@@ -310,6 +311,14 @@ export function AuthProvider({children}: {children: ReactNode}) {
           setUser(normalizeUserProfile(loaded.profile));
         } else if (fbUser.providerData.some((p) => p.providerId === 'google.com')) {
           const ensured = await ensureGoogleCloudProfile(fbUser);
+          if (!active) return;
+          if (ensured.ok) {
+            setUser(normalizeUserProfile(ensured.user));
+          } else {
+            setUser(null);
+          }
+        } else if (isBootstrappedAdminAccount(fbUser)) {
+          const ensured = await ensureCloudProfileForAuthUser(fbUser, 'password');
           if (!active) return;
           if (ensured.ok) {
             setUser(normalizeUserProfile(ensured.user));
