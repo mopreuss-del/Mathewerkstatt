@@ -343,6 +343,40 @@ export function AuthProvider({children}: {children: ReactNode}) {
     };
   }, []);
 
+  // Auto-detect email verification (and automatic Admin activation) when returning to the tab
+  useEffect(() => {
+    if (!isFirebaseConfigured || !user?.email || user.emailVerified) return;
+    let active = true;
+    let lastCheckedAt = 0;
+    const checkNow = async () => {
+      const now = Date.now();
+      if (now - lastCheckedAt < 5000) return;
+      lastCheckedAt = now;
+      if (!auth.currentUser || authOpInFlightRef.current) return;
+      const res = await refreshCloudVerification();
+      if (!active || !res.ok) return;
+      if (res.verified || res.upgradedToAdmin) {
+        setFirebaseUser(auth.currentUser);
+        setUser(normalizeUserProfile(res.user));
+      }
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void checkNow();
+      }
+    };
+    const handleFocus = () => {
+      void checkNow();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleFocus);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [user?.email, user?.emailVerified]);
+
   const loginWithGoogle: AuthContextValue['loginWithGoogle'] = useCallback(
     async (keepGuestProgress = true) => {
       if (!isFirebaseConfigured) {

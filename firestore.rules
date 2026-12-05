@@ -46,7 +46,9 @@ service cloud.firestore {
 
     // Strictly requires email_verified == true to prevent email spoofing attacks
     function isBootstrappedAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'mopreuss@outlook.de';
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'mopreuss@outlook.de';
     }
 
     function isAdmin() {

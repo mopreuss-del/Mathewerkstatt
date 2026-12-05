@@ -483,6 +483,9 @@ export async function syncBootstrappedAdminIfVerified(
       return docData;
     }
 
+    // Ensure Firestore receives an ID token with email_verified == true
+    await fbUser.getIdToken(true);
+
     const batch = writeBatch(db);
     if (needsRoleUpgrade) {
       batch.update(doc(db, 'users', fbUser.uid), {
@@ -510,6 +513,12 @@ export async function loadCloudUserProfile(
 ): Promise<{profile: UserProfile; raw: FirestoreUserDoc} | null> {
   const path = `users/${fbUser.uid}`;
   try {
+    if (isPendingBootstrappedAdmin(fbUser)) {
+      await fbUser.reload().catch(() => undefined);
+      if (fbUser.emailVerified) {
+        await fbUser.getIdToken(true).catch(() => undefined);
+      }
+    }
     const snap = await getDoc(doc(db, 'users', fbUser.uid));
     if (!snap.exists()) return null;
     const rawData = snap.data() as FirestoreUserDoc;
