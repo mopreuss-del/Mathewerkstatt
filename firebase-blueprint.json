@@ -2,7 +2,7 @@
   "entities": {
     "UserAccount": {
       "title": "UserAccount",
-      "description": "Cloud-persisted user profile, role assignment, unique name claim references, and learning progress for Mathewerkstatt.",
+      "description": "Cloud-persisted user profile, role assignment, unique name claim references, and learning progress for Mathewerkstatt. Contains no email PII (email remains isolated in Firebase Auth).",
       "type": "object",
       "properties": {
         "uid": {
@@ -14,7 +14,7 @@
         },
         "username": {
           "type": "string",
-          "description": "Unique login username chosen by the user or admin.",
+          "description": "Unique username chosen by the user or admin.",
           "minLength": 3,
           "maxLength": 24,
           "pattern": "^[a-zA-Z0-9_.\\-]{3,24}$"
@@ -227,7 +227,7 @@
   "firestore": {
     "/users/{userId}": {
       "schema": {"$ref": "#/entities/UserAccount"},
-      "description": "Private user account profiles and learning progress keyed by Firebase Auth UID."
+      "description": "Private user account profiles and learning progress keyed by Firebase Auth UID (no email PII stored)."
     },
     "/nameClaims/{claimId}": {
       "schema": {"$ref": "#/entities/NameClaim"},

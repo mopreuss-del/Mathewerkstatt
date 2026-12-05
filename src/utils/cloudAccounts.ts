@@ -4,7 +4,11 @@ import {
   createUserWithEmailAndPassword,
   deleteUser,
   getAuth,
+  inMemoryPersistence,
   reauthenticateWithCredential,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  setPersistence,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -21,6 +25,7 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
   updateDoc,
   writeBatch,
 } from 'firebase/firestore';
@@ -28,7 +33,8 @@ import {
   OperationType,
   auth,
   db,
-  firebaseProjectConfig,
+  firebaseClientConfig,
+  firebaseProjectId,
   googleProvider,
   handleFirestoreError,
   isPermissionDeniedError,
@@ -45,17 +51,20 @@ import type {
   UserRole,
 } from '../types/math';
 
-export const USERNAME_REGEX = /^[a-zA-Z0-9_.-]{3,24}$/;
-export const SLUG_REGEX = /^[a-z0-9-]{1,80}$/;
-export const DISPLAY_NAME_MAX_LENGTH = 32;
-export const ANNOUNCEMENT_TITLE_MAX = 80;
-export const ANNOUNCEMENT_MESSAGE_MAX = 280;
-export const SYNTHETIC_EMAIL_DOMAIN = 'konto.mathewerkstatt.invalid';
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'mopreuss@outlook.de';
 
-export const FIREBASE_CONSOLE_AUTH_PROVIDERS_URL = `https://console.firebase.google.com/project/${firebaseProjectConfig.projectId}/authentication/providers`;
-export const FIREBASE_CONSOLE_AUTH_SETTINGS_URL = `https://console.firebase.google.com/project/${firebaseProjectConfig.projectId}/authentication/settings`;
-export const FIREBASE_CONSOLE_USERS_URL = `https://console.firebase.google.com/project/${firebaseProjectConfig.projectId}/authentication/users`;
+export const FIREBASE_CONSOLE_AUTH_PROVIDERS_URL = `https://console.firebase.google.com/project/${firebaseProjectId}/authentication/providers`;
+export const FIREBASE_CONSOLE_AUTH_SETTINGS_URL = `https://console.firebase.google.com/project/${firebaseProjectId}/authentication/settings`;
+export const FIREBASE_CONSOLE_USERS_URL = `https://console.firebase.google.com/project/${firebaseProjectId}/authentication/users`;
+
+export type CloudAuthErrorCode =
+  | 'password-provider-disabled'
+  | 'unauthorized-domain'
+  | 'quota';
+
+export type CloudAuthResult<T = void> =
+  | (T extends void ? {ok: true} : {ok: true} & T)
+  | {ok: false; error: string; code?: CloudAuthErrorCode};
 
 export const DEFAULT_CLOUD_SETTINGS: PlatformSettings = {
   allowRegistration: true,
@@ -70,7 +79,30 @@ export const DEFAULT_CLOUD_SETTINGS: PlatformSettings = {
   },
 };
 
-export interface StoredCloudUser {
+const USERNAME_PATTERN = /^[a-zA-Z0-9_.-]{3,24}$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const SAFE_LOCAL_PART_PATTERN = /^[a-z0-9](?:[a-z0-9_-]|(?:\.(?!\.)))*[a-z0-9]$/;
+export const SYNTHETIC_EMAIL_DOMAIN = 'konto.mathewerkstatt.invalid';
+
+export function isSyntheticEmail(email: string | null | undefined): boolean {
+  if (!email) return false;
+  return email.trim().toLowerCase().endsWith(`@${SYNTHETIC_EMAIL_DOMAIN}`);
+}
+
+async function usernameToSyntheticEmail(usernameLower: string): Promise<string> {
+  const clean = usernameLower.trim().toLowerCase();
+  if (SAFE_LOCAL_PART_PATTERN.test(clean)) {
+    return `${clean}@${SYNTHETIC_EMAIL_DOMAIN}`;
+  }
+  const bytes = new TextEncoder().encode(clean);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const hex = Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return `u_${hex.slice(0, 24)}@${SYNTHETIC_EMAIL_DOMAIN}`;
+}
+
+interface FirestoreUserDoc {
   uid: string;
   username: string;
   usernameLower: string;
@@ -80,47 +112,20 @@ export interface StoredCloudUser {
   displayNameClaimId: string;
   role: UserRole;
   authProvider: 'google' | 'password';
-  createdAt: Timestamp | string;
-  updatedAt: Timestamp | string;
-  progress: LearningProgress;
-}
-
-export type CloudAuthResult<T = void> =
-  | (T extends void ? {ok: true} : {ok: true} & T)
-  | {ok: false; error: string; code?: 'password-provider-disabled' | 'unauthorized-domain' | 'quota'};
-
-function clampInt(value: unknown, min: number, max: number, fallback: number): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
-  return Math.min(max, Math.max(min, Math.trunc(value)));
-}
-
-function cleanControlChars(raw: string): string {
-  return raw.replace(/[\u0000-\u001F\u007F]/g, '').trim();
-}
-
-function sanitizeShortText(raw: unknown, maxLen = 80): string | null {
-  if (typeof raw !== 'string') return null;
-  const cleaned = cleanControlChars(raw).slice(0, maxLen);
-  return cleaned.length > 0 ? cleaned : null;
-}
-
-export function sanitizeDisplayName(raw: unknown, fallback: string): string {
-  if (typeof raw !== 'string') return fallback.slice(0, DISPLAY_NAME_MAX_LENGTH);
-  const cleaned = cleanControlChars(raw).slice(0, DISPLAY_NAME_MAX_LENGTH);
-  return cleaned || fallback.slice(0, DISPLAY_NAME_MAX_LENGTH);
-}
-
-function isValidRole(raw: unknown): raw is UserRole {
-  return raw === 'admin' || raw === 'lehrer' || raw === 'schueler';
+  createdAt?: Timestamp | string;
+  updatedAt?: Timestamp | string;
+  progress?: Partial<LearningProgress>;
 }
 
 function timestampToIso(value: unknown): string {
-  if (value instanceof Timestamp) return value.toDate().toISOString();
+  if (value instanceof Timestamp) {
+    return value.toDate().toISOString();
+  }
   if (
     value &&
     typeof value === 'object' &&
     'toDate' in value &&
-    typeof (value as {toDate: unknown}).toDate === 'function'
+    typeof (value as {toDate: () => Date}).toDate === 'function'
   ) {
     try {
       return (value as {toDate: () => Date}).toDate().toISOString();
@@ -128,187 +133,159 @@ function timestampToIso(value: unknown): string {
       return new Date().toISOString();
     }
   }
-  if (typeof value === 'string' && value.length > 0) return value;
+  if (typeof value === 'string' && value.length > 0) {
+    return value;
+  }
   return new Date().toISOString();
 }
 
-export function isBootstrappedAdminUser(fbUser: FirebaseUser | null): boolean {
-  return Boolean(
-    fbUser && fbUser.emailVerified && fbUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL,
-  );
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  const num = typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : fallback;
+  return Math.min(max, Math.max(min, num));
 }
 
-export function toSyntheticEmail(usernameLower: string): string {
-  return `${usernameLower}@${SYNTHETIC_EMAIL_DOMAIN}`;
-}
-
-export async function computeNameClaimId(rawName: string): Promise<string> {
-  const normalized = cleanControlChars(rawName).toLowerCase();
-  const data = new TextEncoder().encode(normalized);
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', data);
-  const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
-  return `n_${hex}`;
-}
-
-export function createDocumentId(prefix: string): string {
-  const raw = globalThis.crypto?.randomUUID
-    ? globalThis.crypto.randomUUID().replace(/-/g, '')
-    : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-  return `${prefix}_${raw}`.slice(0, 64);
-}
-
-export function sanitizeCloudProgress(
+export function sanitizeProgressForFirestore(
   raw: Partial<LearningProgress> | null | undefined,
-  fallbackGoal = 5,
+  defaultWeeklyGoal = 5,
 ): LearningProgress {
-  const solved = clampInt(raw?.solved, 0, 100000, 0);
-  const points = clampInt(raw?.points, 0, 1000000, 0);
-  const weeklyGoal = clampInt(raw?.weeklyGoal, 1, 20, clampInt(fallbackGoal, 1, 20, 5));
-  const activeDates = sanitizeDateKeys(raw?.activeDates || []).slice(0, 400);
+  const activeDates = sanitizeDateKeys(raw?.activeDates || []).slice(-400);
   const streakDays = clampInt(computeStreakStatus(activeDates).streakDays, 0, 3650, 0);
 
-  const bookmarkSet = new Set<string>();
-  if (Array.isArray(raw?.bookmarks)) {
-    for (const item of raw.bookmarks) {
-      if (typeof item === 'string' && SLUG_REGEX.test(item)) {
-        bookmarkSet.add(item);
-        if (bookmarkSet.size >= 120) break;
-      }
-    }
-  }
-  const bookmarks = Array.from(bookmarkSet);
+  const bookmarks = Array.isArray(raw?.bookmarks)
+    ? Array.from(
+        new Set(
+          raw.bookmarks
+            .filter((b): b is string => typeof b === 'string')
+            .map((b) => b.trim())
+            .filter((b) => b.length >= 1 && b.length <= 80),
+        ),
+      ).slice(0, 120)
+    : [];
 
   const topicProgress: Record<string, number> = {};
-  if (raw?.topicProgress && typeof raw.topicProgress === 'object' && !Array.isArray(raw.topicProgress)) {
+  if (raw?.topicProgress && typeof raw.topicProgress === 'object') {
     const entries = Object.entries(raw.topicProgress).slice(0, 120);
     for (const [key, val] of entries) {
-      if (SLUG_REGEX.test(key)) {
+      if (typeof key === 'string' && key.length >= 1 && key.length <= 80) {
         topicProgress[key] = clampInt(val, 0, 500, 0);
       }
     }
   }
 
-  const seenMistakes = new Set<string>();
-  const mistakeLog: MistakeEntry[] = [];
-  if (Array.isArray(raw?.mistakeLog)) {
-    for (const entry of raw.mistakeLog) {
-      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
-      const cat = sanitizeShortText(entry.category, 80);
-      const itm = sanitizeShortText(entry.item, 80);
-      const questionIndex = clampInt(entry.questionIndex, 0, 200, -1);
-      if (!cat || !itm || questionIndex < 0) continue;
-      const key = `${cat}::${itm}::${questionIndex}`;
-      if (seenMistakes.has(key)) continue;
-      seenMistakes.add(key);
-      mistakeLog.push({category: cat, item: itm, questionIndex});
-      if (mistakeLog.length >= 60) break;
-    }
-  }
+  const mistakeLog: MistakeEntry[] = Array.isArray(raw?.mistakeLog)
+    ? raw.mistakeLog
+        .filter(
+          (m): m is MistakeEntry =>
+            Boolean(m) &&
+            typeof m.category === 'string' &&
+            typeof m.item === 'string' &&
+            typeof m.questionIndex === 'number',
+        )
+        .map((m) => ({
+          category: m.category.trim().slice(0, 80),
+          item: m.item.trim().slice(0, 80),
+          questionIndex: clampInt(m.questionIndex, 0, 200, 0),
+        }))
+        .filter((m) => m.category.length >= 1 && m.item.length >= 1)
+        .slice(0, 60)
+    : [];
 
-  const base: LearningProgress = {
-    solved,
-    points,
-    weeklyGoal,
+  const lastTopic =
+    raw?.lastTopic &&
+    typeof raw.lastTopic.category === 'string' &&
+    typeof raw.lastTopic.item === 'string' &&
+    raw.lastTopic.category.trim().length >= 1 &&
+    raw.lastTopic.item.trim().length >= 1
+      ? {
+          category: raw.lastTopic.category.trim().slice(0, 80),
+          item: raw.lastTopic.item.trim().slice(0, 80),
+        }
+      : undefined;
+
+  return {
+    solved: clampInt(raw?.solved, 0, 100000, 0),
+    points: clampInt(raw?.points, 0, 1000000, 0),
+    weeklyGoal: clampInt(raw?.weeklyGoal, 1, 20, clampInt(defaultWeeklyGoal, 1, 20, 5)),
     streakDays,
     activeDates,
     bookmarks,
     topicProgress,
     mistakeLog,
-  };
-
-  if (raw?.lastTopic && typeof raw.lastTopic === 'object' && !Array.isArray(raw.lastTopic)) {
-    const cat = sanitizeShortText(raw.lastTopic.category, 80);
-    const itm = sanitizeShortText(raw.lastTopic.item, 80);
-    if (cat && itm) {
-      base.lastTopic = {category: cat, item: itm};
-    }
-  }
-
-  return base;
-}
-
-export function sanitizeCloudSettings(
-  raw: unknown,
-  current: PlatformSettings = DEFAULT_CLOUD_SETTINGS,
-): PlatformSettings {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return current;
-  const input = raw as Record<string, unknown>;
-  const allowRegistration =
-    typeof input.allowRegistration === 'boolean'
-      ? input.allowRegistration
-      : current.allowRegistration;
-  const defaultWeeklyGoal = clampInt(input.defaultWeeklyGoal, 1, 20, current.defaultWeeklyGoal);
-  const showGuestNotice =
-    typeof input.showGuestNotice === 'boolean' ? input.showGuestNotice : current.showGuestNotice;
-
-  let announcement = current.announcement;
-  if (
-    input.announcement &&
-    typeof input.announcement === 'object' &&
-    !Array.isArray(input.announcement)
-  ) {
-    const a = input.announcement as Record<string, unknown>;
-    const tone =
-      a.tone === 'info' || a.tone === 'hint' || a.tone === 'important'
-        ? a.tone
-        : current.announcement.tone;
-    const title =
-      typeof a.title === 'string'
-        ? cleanControlChars(a.title).slice(0, ANNOUNCEMENT_TITLE_MAX)
-        : current.announcement.title;
-    const message =
-      typeof a.message === 'string'
-        ? cleanControlChars(a.message).slice(0, ANNOUNCEMENT_MESSAGE_MAX)
-        : current.announcement.message;
-    const enabled = typeof a.enabled === 'boolean' ? a.enabled : current.announcement.enabled;
-    const updatedAt =
-      typeof a.updatedAt === 'string'
-        ? cleanControlChars(a.updatedAt).slice(0, 40)
-        : new Date().toISOString();
-    announcement = {
-      enabled: Boolean(enabled && (title || message)),
-      tone,
-      title,
-      message,
-      updatedAt: updatedAt || new Date().toISOString(),
-    };
-  }
-
-  return {
-    allowRegistration,
-    defaultWeeklyGoal,
-    showGuestNotice,
-    announcement,
+    ...(lastTopic ? {lastTopic} : {}),
   };
 }
 
-function resolveRole(raw: StoredCloudUser, fbUser?: FirebaseUser | null): UserRole {
-  if (raw.usernameLower === 'admin') return 'admin';
-  if (fbUser && isBootstrappedAdminUser(fbUser)) return 'admin';
-  return isValidRole(raw.role) ? raw.role : 'schueler';
+export async function computeNameClaimId(normalizedLower: string): Promise<string> {
+  const bytes = new TextEncoder().encode(normalizedLower.trim().toLowerCase());
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const hex = Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  return `n_${hex}`;
 }
 
-function toUserProfile(raw: StoredCloudUser, fbUser?: FirebaseUser | null): UserProfile {
-  const progress = sanitizeCloudProgress(raw.progress, raw.progress?.weeklyGoal || 5);
+export function isValidEmailFormat(email: string): boolean {
+  const trimmed = email.trim().toLowerCase();
+  return (
+    trimmed.length >= 5 &&
+    trimmed.length <= 254 &&
+    EMAIL_PATTERN.test(trimmed) &&
+    !isSyntheticEmail(trimmed)
+  );
+}
+
+export function isBootstrappedAdminAccount(fbUser: FirebaseUser | null | undefined): boolean {
+  return Boolean(
+    fbUser &&
+      fbUser.emailVerified &&
+      fbUser.email?.trim().toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL,
+  );
+}
+
+export function isPendingBootstrappedAdmin(fbUser: FirebaseUser | null | undefined): boolean {
+  return Boolean(
+    fbUser &&
+      !fbUser.emailVerified &&
+      fbUser.email?.trim().toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL,
+  );
+}
+
+function normalizeRole(username: string, role: unknown): UserRole {
+  if (username.trim().toLowerCase() === 'admin') return 'admin';
+  if (role === 'admin' || role === 'lehrer' || role === 'schueler') return role;
+  return 'schueler';
+}
+
+function docToUserProfile(
+  data: FirestoreUserDoc,
+  fbUser?: FirebaseUser | null,
+): UserProfile {
+  const progress = sanitizeProgressForFirestore(data.progress);
+  const authProvider: 'google' | 'password' =
+    data.authProvider === 'google' ? 'google' : 'password';
+  const realEmail =
+    fbUser?.email && !isSyntheticEmail(fbUser.email) ? fbUser.email : null;
   return {
-    id: raw.uid,
-    username: raw.username,
-    displayName: raw.displayName,
-    role: resolveRole(raw, fbUser),
-    authProvider: raw.authProvider === 'google' ? 'google' : 'password',
-    createdAt: timestampToIso(raw.createdAt),
+    id: data.uid,
+    username: data.username,
+    displayName: data.displayName,
+    role: normalizeRole(data.username, data.role),
+    authProvider,
+    email: realEmail,
+    emailVerified: Boolean(realEmail && fbUser?.emailVerified),
+    createdAt: timestampToIso(data.createdAt),
     progress,
   };
 }
 
-function toAdminUserDetail(raw: StoredCloudUser): AdminUserDetail {
-  const progress = sanitizeCloudProgress(raw.progress, raw.progress?.weeklyGoal || 5);
+function docToAdminDetail(data: FirestoreUserDoc): AdminUserDetail {
+  const progress = sanitizeProgressForFirestore(data.progress);
   return {
-    id: raw.uid,
-    username: raw.username,
-    displayName: raw.displayName,
-    role: resolveRole(raw),
-    createdAt: timestampToIso(raw.createdAt),
+    id: data.uid,
+    username: data.username,
+    displayName: data.displayName,
+    role: normalizeRole(data.username, data.role),
+    createdAt: timestampToIso(data.createdAt),
     solved: progress.solved,
     points: progress.points,
     weeklyGoal: progress.weeklyGoal,
@@ -316,137 +293,261 @@ function toAdminUserDetail(raw: StoredCloudUser): AdminUserDetail {
     activeDatesCount: progress.activeDates.length,
     bookmarksCount: progress.bookmarks.length,
     mistakesCount: progress.mistakeLog.length,
-    lastTopic: progress.lastTopic,
+    ...(progress.lastTopic ? {lastTopic: progress.lastTopic} : {}),
     topicProgress: progress.topicProgress,
     mistakeLog: progress.mistakeLog,
   };
 }
 
-function mapFirebaseAuthError(error: unknown): CloudAuthResult<never> {
+function normalizeSettingsDoc(raw: unknown): PlatformSettings {
+  if (!raw || typeof raw !== 'object') return DEFAULT_CLOUD_SETTINGS;
+  const r = raw as Record<string, unknown>;
+  const annRaw =
+    r.announcement && typeof r.announcement === 'object'
+      ? (r.announcement as Record<string, unknown>)
+      : {};
+  const tone =
+    annRaw.tone === 'hint' || annRaw.tone === 'important' || annRaw.tone === 'info'
+      ? annRaw.tone
+      : 'info';
+  return {
+    allowRegistration:
+      typeof r.allowRegistration === 'boolean' ? r.allowRegistration : true,
+    defaultWeeklyGoal: clampInt(r.defaultWeeklyGoal, 1, 20, 5),
+    showGuestNotice:
+      typeof r.showGuestNotice === 'boolean' ? r.showGuestNotice : true,
+    announcement: {
+      enabled: Boolean(annRaw.enabled),
+      tone,
+      title: typeof annRaw.title === 'string' ? annRaw.title.slice(0, 80) : '',
+      message: typeof annRaw.message === 'string' ? annRaw.message.slice(0, 280) : '',
+      updatedAt:
+        typeof annRaw.updatedAt === 'string' ? annRaw.updatedAt.slice(0, 40) : '',
+    },
+  };
+}
+
+function buildAuditPayload(
+  actorUid: string,
+  actorUsername: string,
+  action: string,
+  details: string,
+  target?: string,
+) {
+  const cleanTarget = target?.trim().slice(0, 32);
+  return {
+    actorUid,
+    actorUsername: actorUsername.trim().slice(0, 32) || 'admin',
+    action: action.trim().slice(0, 64),
+    ...(cleanTarget ? {target: cleanTarget} : {}),
+    details: details.trim().slice(0, 300),
+    createdAt: serverTimestamp(),
+  };
+}
+
+export function mapFirebaseAuthError(error: unknown): {
+  ok: false;
+  error: string;
+  code?: CloudAuthErrorCode;
+} {
   if (isQuotaExceededError(error)) {
     return {
       ok: false,
-      code: 'quota',
       error:
-        'Das kostenlose Tageslimit der Cloud-Datenbank wurde erreicht. Es wird morgen automatisch zurückgesetzt.',
+        'Das tägliche Cloud-Kontingent wurde vorübergehend erreicht. Bitte versuche es später erneut.',
+      code: 'quota',
     };
   }
   const code =
-    error && typeof error === 'object' && 'code' in error ? String((error as {code: unknown}).code) : '';
-  switch (code) {
-    case 'auth/operation-not-allowed':
-      return {
-        ok: false,
-        code: 'password-provider-disabled',
-        error:
-          'Die Anmeldung mit Benutzername & Passwort muss einmalig in der Firebase Console aktiviert werden (Anmeldemethode „E-Mail/Passwort“ einschalten). Mit Google kannst du dich sofort anmelden.',
-      };
-    case 'auth/unauthorized-domain':
-      return {
-        ok: false,
-        code: 'unauthorized-domain',
-        error:
-          'Diese Webadresse ist in Firebase noch nicht als autorisierte Domain freigegeben. Füge sie in der Firebase Console unter Authentication → Settings → Authorized domains hinzu.',
-      };
-    case 'auth/popup-closed-by-user':
-    case 'auth/cancelled-popup-request':
-      return {ok: false, error: 'Anmeldung wurde abgebrochen.'};
-    case 'auth/popup-blocked':
-      return {
-        ok: false,
-        error: 'Dein Browser hat das Anmeldefenster blockiert. Bitte erlaube Pop-ups für diese Seite.',
-      };
-    case 'auth/email-already-in-use':
-      return {
-        ok: false,
-        error: 'Dieser Benutzername ist bereits vergeben. Jeder Name darf nur einmal verwendet werden.',
-      };
-    case 'auth/invalid-credential':
-    case 'auth/wrong-password':
-    case 'auth/user-not-found':
-      return {ok: false, error: 'Benutzername oder Passwort ist falsch.'};
-    case 'auth/weak-password':
-      return {ok: false, error: 'Das Passwort muss mindestens 8 Zeichen lang sein.'};
-    case 'auth/too-many-requests':
-      return {
-        ok: false,
-        error: 'Zu viele Anmeldeversuche. Bitte warte einen kurzen Moment und versuche es erneut.',
-      };
-    case 'auth/network-request-failed':
-      return {
-        ok: false,
-        error: 'Keine Verbindung zur Cloud. Bitte prüfe deine Internetverbindung.',
-      };
-    default:
-      if (isPermissionDeniedError(error)) {
-        return {
-          ok: false,
-          error: 'Keine Berechtigung für diese Aktion in der Cloud-Datenbank.',
-        };
-      }
-      return {ok: false, error: 'Aktion in der Cloud fehlgeschlagen. Bitte versuche es erneut.'};
-  }
-}
+    error && typeof error === 'object' && 'code' in error
+      ? String((error as {code?: unknown}).code || '')
+      : '';
+  const message =
+    error instanceof Error ? error.message : typeof error === 'string' ? error : '';
 
-async function isClaimAvailable(claimId: string, allowOwnerId?: string): Promise<boolean> {
-  const path = `nameClaims/${claimId}`;
-  try {
-    const snap = await getDoc(doc(db, 'nameClaims', claimId));
-    if (!snap.exists()) return true;
-    if (allowOwnerId && snap.data()?.ownerId === allowOwnerId) return true;
-    return false;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+  if (code === 'auth/operation-not-allowed') {
+    return {
+      ok: false,
+      error:
+        'Die Anmeldemethode „E-Mail/Passwort“ ist in deinem Firebase-Projekt noch nicht eingeschaltet. Aktiviere sie einmalig in der Firebase Console unter Authentication → Sign-in method.',
+      code: 'password-provider-disabled',
+    };
   }
-}
-
-function buildUsernameBaseFromGoogle(fbUser: FirebaseUser): string {
-  const source =
-    (fbUser.displayName || '').trim() ||
-    (fbUser.email || '').split('@')[0] ||
-    `lerner_${fbUser.uid.slice(0, 6)}`;
-  const ascii = source
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9_.-]+/g, '.')
-    .replace(/^[._-]+|[._-]+$/g, '')
-    .slice(0, 20);
-  if (ascii.length >= 3 && ascii !== 'admin') return ascii;
-  return `lerner.${fbUser.uid.slice(0, 6).toLowerCase()}`;
+  if (code === 'auth/unauthorized-domain') {
+    const host = typeof window !== 'undefined' ? window.location.hostname : 'diese Domain';
+    return {
+      ok: false,
+      error: `Die Domain „${host}“ ist in Firebase noch nicht freigegeben. Füge sie in der Firebase Console unter Authentication → Einstellungen → Autorisierte Domains hinzu.`,
+      code: 'unauthorized-domain',
+    };
+  }
+  if (code === 'auth/email-already-in-use') {
+    return {
+      ok: false,
+      error: 'Diese E-Mail-Adresse wird bereits für ein Konto verwendet. Melde dich damit an.',
+    };
+  }
+  if (code === 'auth/invalid-email') {
+    return {
+      ok: false,
+      error: 'Bitte gib eine gültige E-Mail-Adresse ein.',
+    };
+  }
+  if (
+    code === 'auth/invalid-credential' ||
+    code === 'auth/wrong-password' ||
+    code === 'auth/user-not-found' ||
+    code === 'auth/invalid-login-credentials'
+  ) {
+    return {
+      ok: false,
+      error: 'E-Mail-Adresse oder Passwort stimmt nicht.',
+    };
+  }
+  if (code === 'auth/weak-password') {
+    return {
+      ok: false,
+      error: 'Das Passwort ist zu schwach. Bitte wähle mindestens 8 Zeichen.',
+    };
+  }
+  if (code === 'auth/too-many-requests') {
+    return {
+      ok: false,
+      error: 'Zu viele Versuche in kurzer Zeit. Bitte warte einen Moment und versuche es erneut.',
+    };
+  }
+  if (code === 'auth/requires-recent-login') {
+    return {
+      ok: false,
+      error: 'Bitte melde dich kurz neu an, um diese Änderung durchzuführen.',
+    };
+  }
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return {
+      ok: false,
+      error: 'Die Google-Anmeldung wurde abgebrochen.',
+    };
+  }
+  if (code === 'auth/popup-blocked') {
+    return {
+      ok: false,
+      error:
+        'Das Anmeldefenster wurde vom Browser blockiert. Erlaube Pop-ups oder nutze die Anmeldung per E-Mail & Passwort.',
+    };
+  }
+  if (code === 'auth/network-request-failed' || message.includes('offline')) {
+    return {
+      ok: false,
+      error: 'Keine Verbindung zur Cloud. Bitte prüfe deine Internetverbindung.',
+    };
+  }
+  if (isPermissionDeniedError(error)) {
+    return {
+      ok: false,
+      error:
+        'Zugriff von den Cloud-Sicherheitsregeln abgelehnt. Prüfe deine Berechtigungen oder ob der Name bereits vergeben ist.',
+    };
+  }
+  return {
+    ok: false,
+    error: 'Die Cloud-Anfrage ist fehlgeschlagen. Bitte versuche es erneut.',
+  };
 }
 
 export async function loadCloudPlatformSettings(): Promise<PlatformSettings> {
-  const path = 'settings/platform';
   try {
     const snap = await getDoc(doc(db, 'settings', 'platform'));
     if (!snap.exists()) return DEFAULT_CLOUD_SETTINGS;
-    return sanitizeCloudSettings(snap.data(), DEFAULT_CLOUD_SETTINGS);
+    return normalizeSettingsDoc(snap.data());
   } catch (error) {
     if (isPermissionDeniedError(error)) {
-      handleFirestoreError(error, OperationType.GET, path);
+      return DEFAULT_CLOUD_SETTINGS;
     }
-    return DEFAULT_CLOUD_SETTINGS;
+    throw error;
+  }
+}
+
+export async function syncBootstrappedAdminIfVerified(
+  fbUser: FirebaseUser,
+  docData: FirestoreUserDoc,
+): Promise<FirestoreUserDoc> {
+  if (!isBootstrappedAdminAccount(fbUser)) {
+    return docData;
+  }
+  try {
+    const adminRef = doc(db, 'admins', fbUser.uid);
+    const adminSnap = await getDoc(adminRef);
+    const needsRoleUpgrade = docData.role !== 'admin';
+    const needsAdminDoc = !adminSnap.exists();
+
+    if (!needsRoleUpgrade && !needsAdminDoc) {
+      return docData;
+    }
+
+    const batch = writeBatch(db);
+    if (needsRoleUpgrade) {
+      batch.update(doc(db, 'users', fbUser.uid), {
+        role: 'admin',
+        updatedAt: serverTimestamp(),
+      });
+    }
+    if (needsAdminDoc) {
+      batch.set(adminRef, {
+        uid: fbUser.uid,
+        grantedBy: fbUser.uid,
+        createdAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    return {...docData, role: 'admin'};
+  } catch (error) {
+    console.error('Admin bootstrap sync failed:', error);
+    return docData;
   }
 }
 
 export async function loadCloudUserProfile(
   fbUser: FirebaseUser,
-): Promise<{profile: UserProfile; raw: StoredCloudUser} | null> {
+): Promise<{profile: UserProfile; raw: FirestoreUserDoc} | null> {
   const path = `users/${fbUser.uid}`;
   try {
     const snap = await getDoc(doc(db, 'users', fbUser.uid));
     if (!snap.exists()) return null;
-    const raw = snap.data() as StoredCloudUser;
-    return {profile: toUserProfile(raw, fbUser), raw};
+    const rawData = snap.data() as FirestoreUserDoc;
+    const synced = await syncBootstrappedAdminIfVerified(fbUser, rawData);
+    return {
+      profile: docToUserProfile(synced, fbUser),
+      raw: synced,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
 }
 
+async function isClaimAvailable(claimId: string, allowOwnerId?: string): Promise<boolean> {
+  const snap = await getDoc(doc(db, 'nameClaims', claimId));
+  if (!snap.exists()) return true;
+  if (allowOwnerId && snap.data()?.ownerId === allowOwnerId) return true;
+  return false;
+}
+
+function buildGoogleUsernameBase(fbUser: FirebaseUser): string {
+  const fromEmail = (fbUser.email || '').split('@')[0] || '';
+  const fromName = fbUser.displayName || '';
+  const source = (fromEmail || fromName || 'lerner')
+    .toLowerCase()
+    .replace(/[^a-z0-9_.-]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^[._-]+|[._-]+$/g, '');
+  let base = source.slice(0, 18);
+  if (base.length < 3) base = `lerner_${fbUser.uid.slice(0, 4).toLowerCase()}`;
+  if (base === 'admin') base = 'admin_konto';
+  return base;
+}
+
 export async function ensureGoogleCloudProfile(
   fbUser: FirebaseUser,
-  guestProgress?: LearningProgress,
+  guestProgress?: Partial<LearningProgress>,
 ): Promise<CloudAuthResult<{user: UserProfile; created: boolean}>> {
   try {
     const existing = await loadCloudUserProfile(fbUser);
@@ -454,80 +555,72 @@ export async function ensureGoogleCloudProfile(
       return {ok: true, user: existing.profile, created: false};
     }
 
-    const isBootstrap = isBootstrappedAdminUser(fbUser);
+    const isBootstrap = isBootstrappedAdminAccount(fbUser);
     const settings = await loadCloudPlatformSettings();
-    if (!isBootstrap && !settings.allowRegistration) {
-      await signOut(auth);
+    if (!settings.allowRegistration && !isBootstrap) {
+      await signOut(auth).catch(() => undefined);
       return {
         ok: false,
-        error: 'Neue Selbst-Registrierungen sind derzeit vom Admin deaktiviert.',
+        error: 'Neue Selbst-Registrierungen sind derzeit vom Admin pausiert.',
       };
     }
 
-    // Choose unique username (bootstrapped admin tries 'admin' first if unclaimed)
-    let chosenUsername = '';
-    let usernameClaimId = '';
-    if (isBootstrap) {
-      const adminClaim = await computeNameClaimId('admin');
-      if (await isClaimAvailable(adminClaim, fbUser.uid)) {
-        chosenUsername = 'admin';
-        usernameClaimId = adminClaim;
+    const baseUsername = buildGoogleUsernameBase(fbUser);
+    let chosenUsername = baseUsername;
+    let usernameClaimId = await computeNameClaimId(chosenUsername);
+    for (let attempt = 0; attempt < 8; attempt++) {
+      if (chosenUsername !== 'admin' && (await isClaimAvailable(usernameClaimId, fbUser.uid))) {
+        break;
       }
+      const suffix =
+        attempt === 0
+          ? fbUser.uid.slice(0, 4).toLowerCase()
+          : Math.floor(100 + Math.random() * 8900).toString();
+      chosenUsername = `${baseUsername.slice(0, 19)}_${suffix}`;
+      usernameClaimId = await computeNameClaimId(chosenUsername);
     }
 
-    if (!chosenUsername) {
-      const base = buildUsernameBaseFromGoogle(fbUser);
-      for (let i = 0; i < 15; i++) {
-        const suffix = i === 0 ? '' : `${i + 1}`;
-        const candidate = `${base.slice(0, 24 - suffix.length)}${suffix}`;
-        if (!USERNAME_REGEX.test(candidate)) continue;
-        if (candidate.toLowerCase() === 'admin' && !isBootstrap) continue;
-        const claimId = await computeNameClaimId(candidate);
-        if (await isClaimAvailable(claimId, fbUser.uid)) {
-          chosenUsername = candidate;
-          usernameClaimId = claimId;
-          break;
-        }
-      }
+    const rawDisplay = (fbUser.displayName || chosenUsername).trim().slice(0, 32);
+    let chosenDisplay = rawDisplay.length >= 1 ? rawDisplay : chosenUsername;
+    if (chosenDisplay.toLowerCase() === 'admin' && chosenUsername.toLowerCase() !== 'admin') {
+      chosenDisplay = chosenUsername;
     }
-
-    if (!chosenUsername) {
-      const fallback = `user_${fbUser.uid.slice(0, 12).toLowerCase()}`;
-      chosenUsername = fallback;
-      usernameClaimId = await computeNameClaimId(fallback);
-    }
-
-    // Choose unique displayName
-    const rawDisplayBase = sanitizeDisplayName(
-      fbUser.displayName || chosenUsername,
-      chosenUsername,
-    );
-    let chosenDisplay = chosenUsername;
-    let displayNameClaimId = usernameClaimId;
-
+    let displayLower = chosenDisplay.trim().toLowerCase();
+    let displayClaimId = await computeNameClaimId(displayLower);
     if (
-      rawDisplayBase.toLowerCase() !== chosenUsername.toLowerCase() &&
-      (rawDisplayBase.toLowerCase() !== 'admin' || chosenUsername.toLowerCase() === 'admin')
+      displayClaimId !== usernameClaimId &&
+      !(await isClaimAvailable(displayClaimId, fbUser.uid))
     ) {
-      for (let i = 0; i < 10; i++) {
-        const suffix = i === 0 ? '' : ` ${i + 1}`;
-        const candidate = `${rawDisplayBase.slice(0, DISPLAY_NAME_MAX_LENGTH - suffix.length)}${suffix}`.trim();
-        const claimId = await computeNameClaimId(candidate);
-        if (claimId === usernameClaimId || (await isClaimAvailable(claimId, fbUser.uid))) {
-          chosenDisplay = candidate;
-          displayNameClaimId = claimId;
-          break;
-        }
-      }
+      chosenDisplay = chosenUsername;
+      displayLower = chosenUsername.toLowerCase();
+      displayClaimId = usernameClaimId;
     }
 
-    const cleanProgress = sanitizeCloudProgress(guestProgress, settings.defaultWeeklyGoal);
-    const usernameLower = chosenUsername.toLowerCase();
-    const displayNameLower = chosenDisplay.trim().toLowerCase();
-    const role: UserRole = isBootstrap || usernameLower === 'admin' ? 'admin' : 'schueler';
+    const role: UserRole = isBootstrap ? 'admin' : 'schueler';
+    const progress = sanitizeProgressForFirestore(guestProgress, settings.defaultWeeklyGoal);
+    const nowIso = new Date().toISOString();
 
     const batch = writeBatch(db);
-    if (usernameClaimId === displayNameClaimId) {
+    const userPayload: FirestoreUserDoc = {
+      uid: fbUser.uid,
+      username: chosenUsername,
+      usernameLower: chosenUsername.toLowerCase(),
+      usernameClaimId,
+      displayName: chosenDisplay,
+      displayNameLower: displayLower,
+      displayNameClaimId: displayClaimId,
+      role,
+      authProvider: 'google',
+      progress,
+    };
+
+    batch.set(doc(db, 'users', fbUser.uid), {
+      ...userPayload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    if (usernameClaimId === displayClaimId) {
       batch.set(doc(db, 'nameClaims', usernameClaimId), {
         ownerId: fbUser.uid,
         kind: 'both',
@@ -539,14 +632,14 @@ export async function ensureGoogleCloudProfile(
         kind: 'username',
         createdAt: serverTimestamp(),
       });
-      batch.set(doc(db, 'nameClaims', displayNameClaimId), {
+      batch.set(doc(db, 'nameClaims', displayClaimId), {
         ownerId: fbUser.uid,
         kind: 'display',
         createdAt: serverTimestamp(),
       });
     }
 
-    if (role === 'admin') {
+    if (isBootstrap) {
       batch.set(doc(db, 'admins', fbUser.uid), {
         uid: fbUser.uid,
         grantedBy: fbUser.uid,
@@ -554,126 +647,137 @@ export async function ensureGoogleCloudProfile(
       });
     }
 
-    batch.set(doc(db, 'users', fbUser.uid), {
-      uid: fbUser.uid,
-      username: chosenUsername,
-      usernameLower,
-      usernameClaimId,
-      displayName: chosenDisplay,
-      displayNameLower,
-      displayNameClaimId,
-      role,
-      authProvider: 'google',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-      progress: cleanProgress,
-    });
+    await batch.commit();
 
-    try {
-      await batch.commit();
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, `users/${fbUser.uid}`);
-    }
-
-    const loaded = await loadCloudUserProfile(fbUser);
-    if (!loaded) {
-      return {ok: false, error: 'Cloud-Profil konnte nicht geladen werden.'};
-    }
-    return {ok: true, user: loaded.profile, created: true};
+    return {
+      ok: true,
+      created: true,
+      user: docToUserProfile({...userPayload, createdAt: nowIso, updatedAt: nowIso}, fbUser),
+    };
   } catch (error) {
     return mapFirebaseAuthError(error);
   }
 }
 
 export async function loginWithGoogleCloud(
-  guestProgress?: LearningProgress,
+  guestProgress?: Partial<LearningProgress>,
 ): Promise<CloudAuthResult<{user: UserProfile; created: boolean}>> {
   try {
     const cred = await signInWithPopup(auth, googleProvider);
-    return ensureGoogleCloudProfile(cred.user, guestProgress);
+    return await ensureGoogleCloudProfile(cred.user, guestProgress);
   } catch (error) {
     return mapFirebaseAuthError(error);
   }
 }
 
-export async function registerWithPasswordCloud(payload: {
+export async function registerWithEmailCloud(payload: {
+  email?: string;
   username: string;
   password: string;
   displayName?: string;
-  initialProgress?: LearningProgress;
-}): Promise<CloudAuthResult<{user: UserProfile}>> {
+  initialProgress?: Partial<LearningProgress>;
+}): Promise<CloudAuthResult<{user: UserProfile; verificationSent: boolean; hasRealEmail: boolean}>> {
+  const rawEmail = (payload.email || '').trim().toLowerCase();
+  const hasRealEmail = rawEmail.length > 0;
   const cleanUsername = payload.username.trim();
-  if (!USERNAME_REGEX.test(cleanUsername)) {
+  const usernameLower = cleanUsername.toLowerCase();
+  const cleanDisplay = (payload.displayName?.trim() || cleanUsername).slice(0, 32);
+  const displayLower = cleanDisplay.trim().toLowerCase();
+
+  if (hasRealEmail && !isValidEmailFormat(rawEmail)) {
+    return {ok: false, error: 'Bitte gib eine gültige E-Mail-Adresse ein oder lasse das Feld leer.'};
+  }
+  if (!USERNAME_PATTERN.test(cleanUsername)) {
     return {
       ok: false,
-      error: 'Der Benutzername muss 3–24 Zeichen lang sein (Buchstaben, Zahlen, _, ., -).',
+      error: 'Benutzername: 3–24 Zeichen (Buchstaben, Zahlen, _, ., -).',
     };
   }
-  if (payload.password.length < 8 || payload.password.length > 128) {
+  if (usernameLower === 'admin' || displayLower === 'admin') {
+    return {
+      ok: false,
+      error: 'Der Name „admin“ ist reserviert. Bitte wähle einen anderen Benutzernamen.',
+    };
+  }
+  if (cleanDisplay.length < 1 || cleanDisplay.length > 32) {
+    return {ok: false, error: 'Der Anzeigename darf 1 bis 32 Zeichen lang sein.'};
+  }
+  if (payload.password.length < 8) {
     return {ok: false, error: 'Das Passwort muss mindestens 8 Zeichen lang sein.'};
   }
 
-  const usernameLower = cleanUsername.toLowerCase();
-  const cleanDisplayName = sanitizeDisplayName(payload.displayName, cleanUsername);
-  const displayNameLower = cleanDisplayName.trim().toLowerCase();
-
-  if (usernameLower === 'admin' || displayNameLower === 'admin') {
-    return {
-      ok: false,
-      error:
-        'Der Name „admin“ ist geschützt. Melde dich als Admin zuerst mit Google an, um das Admin-Konto zu verwalten.',
-    };
-  }
-
+  // Check platform settings before creating Firebase Auth account
   let settings = DEFAULT_CLOUD_SETTINGS;
   try {
     settings = await loadCloudPlatformSettings();
   } catch {
-    settings = DEFAULT_CLOUD_SETTINGS;
+    // Proceed with default; server-side rule enforces exact state
   }
-
   if (!settings.allowRegistration) {
     return {
       ok: false,
-      error: 'Neue Selbst-Registrierungen sind derzeit vom Admin deaktiviert.',
+      error: 'Neue Selbst-Registrierungen sind derzeit vom Admin pausiert.',
     };
   }
 
+  const authEmail = hasRealEmail ? rawEmail : await usernameToSyntheticEmail(usernameLower);
+
   let createdFbUser: FirebaseUser | null = null;
   try {
-    const cred = await createUserWithEmailAndPassword(
-      auth,
-      toSyntheticEmail(usernameLower),
-      payload.password,
-    );
+    const cred = await createUserWithEmailAndPassword(auth, authEmail, payload.password);
     createdFbUser = cred.user;
 
     const usernameClaimId = await computeNameClaimId(usernameLower);
-    const displayNameClaimId = await computeNameClaimId(displayNameLower);
+    const displayClaimId = await computeNameClaimId(displayLower);
 
-    if (!(await isClaimAvailable(usernameClaimId))) {
+    const [usernameFree, displayFree] = await Promise.all([
+      isClaimAvailable(usernameClaimId),
+      displayClaimId === usernameClaimId
+        ? Promise.resolve(true)
+        : isClaimAvailable(displayClaimId),
+    ]);
+
+    if (!usernameFree) {
       await deleteUser(createdFbUser).catch(() => signOut(auth));
       return {
         ok: false,
-        error: 'Dieser Benutzername ist bereits vergeben. Jeder Name darf nur einmal verwendet werden.',
+        error: `Der Benutzername „${cleanUsername}“ ist bereits vergeben.`,
       };
     }
-
-    if (displayNameClaimId !== usernameClaimId && !(await isClaimAvailable(displayNameClaimId))) {
+    if (!displayFree) {
       await deleteUser(createdFbUser).catch(() => signOut(auth));
       return {
         ok: false,
-        error: 'Dieser Anzeigename ist bereits vergeben. Jeder Name darf nur einmal verwendet werden.',
+        error: `Der Anzeigename „${cleanDisplay}“ wird bereits verwendet.`,
       };
     }
 
-    const cleanProgress = sanitizeCloudProgress(
+    const progress = sanitizeProgressForFirestore(
       payload.initialProgress,
       settings.defaultWeeklyGoal,
     );
+    const nowIso = new Date().toISOString();
+    const userPayload: FirestoreUserDoc = {
+      uid: createdFbUser.uid,
+      username: cleanUsername,
+      usernameLower,
+      usernameClaimId,
+      displayName: cleanDisplay,
+      displayNameLower: displayLower,
+      displayNameClaimId: displayClaimId,
+      role: 'schueler',
+      authProvider: 'password',
+      progress,
+    };
 
     const batch = writeBatch(db);
-    if (usernameClaimId === displayNameClaimId) {
+    batch.set(doc(db, 'users', createdFbUser.uid), {
+      ...userPayload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    if (usernameClaimId === displayClaimId) {
       batch.set(doc(db, 'nameClaims', usernameClaimId), {
         ownerId: createdFbUser.uid,
         kind: 'both',
@@ -685,69 +789,181 @@ export async function registerWithPasswordCloud(payload: {
         kind: 'username',
         createdAt: serverTimestamp(),
       });
-      batch.set(doc(db, 'nameClaims', displayNameClaimId), {
+      batch.set(doc(db, 'nameClaims', displayClaimId), {
         ownerId: createdFbUser.uid,
         kind: 'display',
         createdAt: serverTimestamp(),
       });
     }
 
-    batch.set(doc(db, 'users', createdFbUser.uid), {
-      uid: createdFbUser.uid,
-      username: cleanUsername,
-      usernameLower,
-      usernameClaimId,
-      displayName: cleanDisplayName,
-      displayNameLower,
-      displayNameClaimId,
-      role: 'schueler',
-      authProvider: 'password',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-      progress: cleanProgress,
-    });
+    await batch.commit();
 
-    try {
-      await batch.commit();
-    } catch (error) {
-      await deleteUser(createdFbUser).catch(() => signOut(auth));
-      handleFirestoreError(error, OperationType.CREATE, `users/${createdFbUser.uid}`);
+    let verificationSent = false;
+    if (hasRealEmail) {
+      try {
+        await sendEmailVerification(createdFbUser);
+        verificationSent = true;
+      } catch {
+        // Verification mail can be re-sent from the profile modal
+      }
     }
 
-    const loaded = await loadCloudUserProfile(createdFbUser);
-    if (!loaded) {
-      return {ok: false, error: 'Cloud-Konto konnte nicht geladen werden.'};
-    }
-    return {ok: true, user: loaded.profile};
+    return {
+      ok: true,
+      verificationSent,
+      hasRealEmail,
+      user: docToUserProfile(
+        {...userPayload, createdAt: nowIso, updatedAt: nowIso},
+        createdFbUser,
+      ),
+    };
   } catch (error) {
     if (createdFbUser) {
       await deleteUser(createdFbUser).catch(() => signOut(auth));
+    }
+    const code =
+      error && typeof error === 'object' && 'code' in error
+        ? String((error as {code?: unknown}).code || '')
+        : '';
+    if (!hasRealEmail && code === 'auth/email-already-in-use') {
+      return {
+        ok: false,
+        error: `Der Benutzername „${cleanUsername}“ ist bereits vergeben.`,
+      };
     }
     return mapFirebaseAuthError(error);
   }
 }
 
-export async function loginWithPasswordCloud(payload: {
-  username: string;
+export async function loginWithEmailCloud(payload: {
+  identifier: string;
   password: string;
 }): Promise<CloudAuthResult<{user: UserProfile}>> {
-  const cleanUsername = payload.username.trim();
-  if (!cleanUsername || !payload.password) {
-    return {ok: false, error: 'Bitte gib Benutzername und Passwort ein.'};
+  const raw = payload.identifier.trim();
+  const isEmailInput = raw.includes('@');
+
+  if (!raw) {
+    return {ok: false, error: 'Bitte gib deinen Benutzernamen oder deine E-Mail-Adresse ein.'};
   }
-  const usernameLower = cleanUsername.toLowerCase();
+  if (!payload.password) {
+    return {ok: false, error: 'Bitte gib dein Passwort ein.'};
+  }
+
+  let authEmail: string;
+  if (isEmailInput) {
+    const cleanEmail = raw.toLowerCase();
+    if (!isValidEmailFormat(cleanEmail)) {
+      return {ok: false, error: 'Bitte gib eine gültige E-Mail-Adresse ein.'};
+    }
+    authEmail = cleanEmail;
+  } else {
+    if (!USERNAME_PATTERN.test(raw)) {
+      return {
+        ok: false,
+        error: 'Bitte gib einen gültigen Benutzernamen oder eine E-Mail-Adresse ein.',
+      };
+    }
+    authEmail = await usernameToSyntheticEmail(raw.toLowerCase());
+  }
+
   try {
-    const cred = await signInWithEmailAndPassword(
-      auth,
-      toSyntheticEmail(usernameLower),
-      payload.password,
-    );
+    const cred = await signInWithEmailAndPassword(auth, authEmail, payload.password);
     const loaded = await loadCloudUserProfile(cred.user);
     if (!loaded) {
-      await signOut(auth);
-      return {ok: false, error: 'Dieses Konto wurde vom Admin entfernt oder existiert nicht mehr.'};
+      await signOut(auth).catch(() => undefined);
+      return {
+        ok: false,
+        error:
+          'Zu diesen Zugangsdaten wurde kein aktives Lernprofil gefunden (möglicherweise vom Admin entfernt).',
+      };
     }
     return {ok: true, user: loaded.profile};
+  } catch (error) {
+    const code =
+      error && typeof error === 'object' && 'code' in error
+        ? String((error as {code?: unknown}).code || '')
+        : '';
+    if (
+      !isEmailInput &&
+      (code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found' ||
+        code === 'auth/invalid-login-credentials')
+    ) {
+      return {
+        ok: false,
+        error:
+          'Benutzername oder Passwort stimmt nicht. Falls du eine E-Mail-Adresse hinterlegt hast, melde dich bitte mit deiner E-Mail-Adresse an.',
+      };
+    }
+    return mapFirebaseAuthError(error);
+  }
+}
+
+export async function sendCloudPasswordReset(email: string): Promise<CloudAuthResult> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail.includes('@') || isSyntheticEmail(cleanEmail)) {
+    return {
+      ok: false,
+      error:
+        'Ein Passwort-Reset-Link kann nur an Konten mit hinterlegter E-Mail-Adresse gesendet werden.',
+    };
+  }
+  if (!isValidEmailFormat(cleanEmail)) {
+    return {ok: false, error: 'Bitte gib eine gültige E-Mail-Adresse ein.'};
+  }
+  try {
+    await sendPasswordResetEmail(auth, cleanEmail);
+    return {ok: true};
+  } catch (error) {
+    return mapFirebaseAuthError(error);
+  }
+}
+
+export async function resendCloudVerificationEmail(): Promise<CloudAuthResult> {
+  const current = auth.currentUser;
+  if (!current) {
+    return {ok: false, error: 'Bitte melde dich zuerst an.'};
+  }
+  if (!current.email || isSyntheticEmail(current.email)) {
+    return {
+      ok: false,
+      error: 'Für dieses Konto ist keine E-Mail-Adresse hinterlegt.',
+    };
+  }
+  if (current.emailVerified) {
+    return {ok: true};
+  }
+  try {
+    await sendEmailVerification(current);
+    return {ok: true};
+  } catch (error) {
+    return mapFirebaseAuthError(error);
+  }
+}
+
+export async function refreshCloudVerification(): Promise<
+  CloudAuthResult<{user: UserProfile; verified: boolean; upgradedToAdmin: boolean}>
+> {
+  const current = auth.currentUser;
+  if (!current) {
+    return {ok: false, error: 'Bitte melde dich zuerst an.'};
+  }
+  try {
+    await current.reload();
+    await current.getIdToken(true);
+    const snap = await getDoc(doc(db, 'users', current.uid));
+    if (!snap.exists()) {
+      return {ok: false, error: 'Profil nicht gefunden.'};
+    }
+    const before = snap.data() as FirestoreUserDoc;
+    const after = await syncBootstrappedAdminIfVerified(current, before);
+    return {
+      ok: true,
+      user: docToUserProfile(after, current),
+      verified: current.emailVerified,
+      upgradedToAdmin: before.role !== 'admin' && after.role === 'admin',
+    };
   } catch (error) {
     return mapFirebaseAuthError(error);
   }
@@ -759,13 +975,13 @@ export async function logoutCloud(): Promise<void> {
 
 export async function saveCloudProgress(
   uid: string,
-  nextProgress: LearningProgress,
+  progress: LearningProgress,
 ): Promise<void> {
   const path = `users/${uid}`;
-  const cleanProgress = sanitizeCloudProgress(nextProgress, nextProgress.weeklyGoal || 5);
   try {
+    const clean = sanitizeProgressForFirestore(progress);
     await updateDoc(doc(db, 'users', uid), {
-      progress: cleanProgress,
+      progress: clean,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -777,79 +993,81 @@ export async function updateCloudOwnProfile(
   fbUser: FirebaseUser,
   payload: {displayName?: string; weeklyGoal?: number},
 ): Promise<CloudAuthResult<{user: UserProfile}>> {
-  const path = `users/${fbUser.uid}`;
   try {
-    const current = await loadCloudUserProfile(fbUser);
-    if (!current) {
-      return {ok: false, error: 'Benutzerprofil nicht gefunden.'};
+    const loaded = await loadCloudUserProfile(fbUser);
+    if (!loaded) {
+      return {ok: false, error: 'Profil konnte nicht geladen werden.'};
     }
-    const {raw} = current;
-    const batch = writeBatch(db);
-    const updates: Record<string, unknown> = {
-      updatedAt: serverTimestamp(),
+    const current = loaded.raw;
+    const nextDisplay = (payload.displayName?.trim() || current.displayName).slice(0, 32);
+    const nextDisplayLower = nextDisplay.trim().toLowerCase();
+    if (nextDisplay.length < 1) {
+      return {ok: false, error: 'Bitte gib einen gültigen Anzeigenamen ein.'};
+    }
+    if (nextDisplayLower === 'admin' && current.usernameLower !== 'admin') {
+      return {ok: false, error: 'Der Anzeigename „admin“ ist reserviert.'};
+    }
+
+    const nextDisplayClaimId = await computeNameClaimId(nextDisplayLower);
+    const claimChanged = nextDisplayClaimId !== current.displayNameClaimId;
+
+    if (
+      claimChanged &&
+      nextDisplayClaimId !== current.usernameClaimId &&
+      !(await isClaimAvailable(nextDisplayClaimId, fbUser.uid))
+    ) {
+      return {
+        ok: false,
+        error: `Der Anzeigename „${nextDisplay}“ wird bereits von einem anderen Konto verwendet.`,
+      };
+    }
+
+    const currentProgress = sanitizeProgressForFirestore(current.progress);
+    const nextProgress: LearningProgress = {
+      ...currentProgress,
+      weeklyGoal:
+        typeof payload.weeklyGoal === 'number'
+          ? clampInt(payload.weeklyGoal, 1, 20, currentProgress.weeklyGoal)
+          : currentProgress.weeklyGoal,
     };
 
-    if (payload.displayName !== undefined) {
-      const nextDisplay = sanitizeDisplayName(payload.displayName, raw.username);
-      const nextDisplayLower = nextDisplay.trim().toLowerCase();
-      if (raw.usernameLower !== 'admin' && nextDisplayLower === 'admin') {
-        return {ok: false, error: 'Der Name „admin“ ist für das Admin-Konto reserviert.'};
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'users', fbUser.uid), {
+      displayName: nextDisplay,
+      displayNameLower: nextDisplayLower,
+      displayNameClaimId: nextDisplayClaimId,
+      progress: nextProgress,
+      updatedAt: serverTimestamp(),
+    });
+
+    if (claimChanged) {
+      if (current.displayNameClaimId === current.usernameClaimId) {
+        batch.update(doc(db, 'nameClaims', current.usernameClaimId), {kind: 'username'});
+      } else {
+        batch.delete(doc(db, 'nameClaims', current.displayNameClaimId));
       }
-      const nextClaimId = await computeNameClaimId(nextDisplayLower);
-      if (nextClaimId !== raw.displayNameClaimId) {
-        const available = await isClaimAvailable(nextClaimId, raw.uid);
-        if (!available) {
-          return {
-            ok: false,
-            error:
-              'Dieser Anzeigename ist bereits vergeben. Jeder Name darf nur einmal verwendet werden.',
-          };
-        }
-        // Release old display claim
-        if (raw.displayNameClaimId === raw.usernameClaimId) {
-          batch.update(doc(db, 'nameClaims', raw.usernameClaimId), {kind: 'username'});
-        } else {
-          batch.delete(doc(db, 'nameClaims', raw.displayNameClaimId));
-        }
-        // Reserve new display claim
-        if (nextClaimId === raw.usernameClaimId) {
-          batch.update(doc(db, 'nameClaims', raw.usernameClaimId), {kind: 'both'});
-        } else {
-          batch.set(doc(db, 'nameClaims', nextClaimId), {
-            ownerId: raw.uid,
-            kind: 'display',
-            createdAt: serverTimestamp(),
-          });
-        }
+
+      if (nextDisplayClaimId === current.usernameClaimId) {
+        batch.update(doc(db, 'nameClaims', current.usernameClaimId), {kind: 'both'});
+      } else {
+        batch.set(doc(db, 'nameClaims', nextDisplayClaimId), {
+          ownerId: fbUser.uid,
+          kind: 'display',
+          createdAt: serverTimestamp(),
+        });
       }
-      updates.displayName = nextDisplay;
-      updates.displayNameLower = nextDisplayLower;
-      updates.displayNameClaimId = nextClaimId;
     }
 
-    if (payload.weeklyGoal !== undefined) {
-      const nextProgress = sanitizeCloudProgress(
-        {
-          ...raw.progress,
-          weeklyGoal: clampInt(payload.weeklyGoal, 1, 20, raw.progress.weeklyGoal || 5),
-        },
-        raw.progress.weeklyGoal || 5,
-      );
-      updates.progress = nextProgress;
-    }
+    await batch.commit();
 
-    batch.update(doc(db, 'users', raw.uid), updates);
-    try {
-      await batch.commit();
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
-    }
-
-    const refreshed = await loadCloudUserProfile(fbUser);
-    if (!refreshed) {
-      return {ok: false, error: 'Aktualisiertes Profil konnte nicht geladen werden.'};
-    }
-    return {ok: true, user: refreshed.profile};
+    const updated: FirestoreUserDoc = {
+      ...current,
+      displayName: nextDisplay,
+      displayNameLower: nextDisplayLower,
+      displayNameClaimId: nextDisplayClaimId,
+      progress: nextProgress,
+    };
+    return {ok: true, user: docToUserProfile(updated, fbUser)};
   } catch (error) {
     return mapFirebaseAuthError(error);
   }
@@ -859,56 +1077,43 @@ export async function changeCloudOwnPassword(
   currentPassword: string,
   newPassword: string,
 ): Promise<CloudAuthResult> {
-  const fbUser = auth.currentUser;
-  if (!fbUser || !fbUser.email) {
-    return {ok: false, error: 'Bitte melde dich zuerst an.'};
+  const current = auth.currentUser;
+  if (!current || !current.email) {
+    return {ok: false, error: 'Bitte melde dich zuerst mit E-Mail & Passwort an.'};
   }
-  const hasPasswordProvider = fbUser.providerData.some((p) => p.providerId === 'password');
-  if (!hasPasswordProvider) {
-    return {
-      ok: false,
-      error: 'Du bist über Google angemeldet. Dein Passwort verwaltest du direkt in deinem Google-Konto.',
-    };
-  }
-  if (newPassword.length < 8 || newPassword.length > 128) {
+  if (newPassword.length < 8) {
     return {ok: false, error: 'Das neue Passwort muss mindestens 8 Zeichen lang sein.'};
   }
   try {
-    const credential = EmailAuthProvider.credential(fbUser.email, currentPassword);
-    await reauthenticateWithCredential(fbUser, credential);
-    await updatePassword(fbUser, newPassword);
+    const credential = EmailAuthProvider.credential(current.email, currentPassword);
+    await reauthenticateWithCredential(current, credential);
+    await updatePassword(current, newPassword);
     return {ok: true};
   } catch (error) {
     const code =
       error && typeof error === 'object' && 'code' in error
-        ? String((error as {code: unknown}).code)
+        ? String((error as {code?: unknown}).code || '')
         : '';
-    if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
-      return {ok: false, error: 'Das aktuelle Passwort ist falsch.'};
+    if (
+      code === 'auth/wrong-password' ||
+      code === 'auth/invalid-credential' ||
+      code === 'auth/invalid-login-credentials'
+    ) {
+      return {ok: false, error: 'Das aktuelle Passwort ist nicht korrekt.'};
     }
     return mapFirebaseAuthError(error);
   }
 }
 
-// === Admin Cloud Operations ===
-
-export async function cloudAdminListUsers(): Promise<CloudAuthResult<{users: AdminUserDetail[]}>> {
-  const path = 'users';
+export async function cloudAdminListUsers(): Promise<
+  CloudAuthResult<{users: AdminUserDetail[]}>
+> {
   try {
-    const q = query(collection(db, path), limit(500));
+    const q = query(collection(db, 'users'), limit(500));
     const snap = await getDocs(q);
-    const list = snap.docs
-      .map((d) => toAdminUserDetail(d.data() as StoredCloudUser))
-      .sort((a, b) => {
-        if (a.username.toLowerCase() === 'admin') return -1;
-        if (b.username.toLowerCase() === 'admin') return 1;
-        return a.username.localeCompare(b.username, 'de');
-      });
-    return {ok: true, users: list};
+    const users = snap.docs.map((d) => docToAdminDetail(d.data() as FirestoreUserDoc));
+    return {ok: true, users};
   } catch (error) {
-    if (isPermissionDeniedError(error)) {
-      handleFirestoreError(error, OperationType.LIST, path);
-    }
     return mapFirebaseAuthError(error);
   }
 }
@@ -916,268 +1121,313 @@ export async function cloudAdminListUsers(): Promise<CloudAuthResult<{users: Adm
 export async function cloudAdminCreateUser(
   actorUid: string,
   actorUsername: string,
-  payload: {username: string; password: string; displayName?: string; role: UserRole},
-): Promise<CloudAuthResult<{account: AdminUserDetail}>> {
+  payload: {
+    email?: string;
+    username: string;
+    password: string;
+    displayName?: string;
+    role: UserRole;
+  },
+): Promise<CloudAuthResult<{account: AdminUserDetail; verificationSent: boolean}>> {
+  const rawEmail = (payload.email || '').trim().toLowerCase();
+  const hasRealEmail = rawEmail.length > 0;
   const cleanUsername = payload.username.trim();
-  if (!USERNAME_REGEX.test(cleanUsername)) {
+  const usernameLower = cleanUsername.toLowerCase();
+  const cleanDisplay = (payload.displayName?.trim() || cleanUsername).slice(0, 32);
+  const displayLower = cleanDisplay.trim().toLowerCase();
+
+  if (hasRealEmail && !isValidEmailFormat(rawEmail)) {
+    return {ok: false, error: 'Bitte gib eine gültige E-Mail-Adresse ein oder lasse das Feld leer.'};
+  }
+  if (!USERNAME_PATTERN.test(cleanUsername)) {
     return {
       ok: false,
-      error: 'Der Benutzername muss 3–24 Zeichen lang sein (Buchstaben, Zahlen, _, ., -).',
+      error: 'Benutzername: 3–24 Zeichen (Buchstaben, Zahlen, _, ., -).',
     };
   }
-  if (payload.password.length < 8 || payload.password.length > 128) {
-    return {ok: false, error: 'Das Passwort muss mindestens 8 Zeichen lang sein.'};
+  if (usernameLower === 'admin' && payload.role !== 'admin') {
+    return {ok: false, error: 'Der Benutzername „admin“ darf nur den Rang Admin haben.'};
   }
-
-  const usernameLower = cleanUsername.toLowerCase();
-  const cleanDisplayName = sanitizeDisplayName(payload.displayName, cleanUsername);
-  const displayNameLower = cleanDisplayName.trim().toLowerCase();
-  const chosenRole: UserRole =
-    usernameLower === 'admin' ? 'admin' : isValidRole(payload.role) ? payload.role : 'schueler';
-
-  if (usernameLower !== 'admin' && displayNameLower === 'admin') {
-    return {ok: false, error: 'Der Name „admin“ ist für das Admin-Konto reserviert.'};
+  if (displayLower === 'admin' && usernameLower !== 'admin') {
+    return {ok: false, error: 'Der Anzeigename „admin“ ist reserviert.'};
+  }
+  if (payload.password.length < 8) {
+    return {ok: false, error: 'Das Start-Passwort muss mindestens 8 Zeichen lang sein.'};
   }
 
   let secondaryApp: ReturnType<typeof initializeApp> | null = null;
+  let secondaryUser: FirebaseUser | null = null;
   try {
     const usernameClaimId = await computeNameClaimId(usernameLower);
-    const displayNameClaimId = await computeNameClaimId(displayNameLower);
+    const displayClaimId = await computeNameClaimId(displayLower);
+    const [usernameFree, displayFree] = await Promise.all([
+      isClaimAvailable(usernameClaimId),
+      displayClaimId === usernameClaimId
+        ? Promise.resolve(true)
+        : isClaimAvailable(displayClaimId),
+    ]);
 
-    if (!(await isClaimAvailable(usernameClaimId))) {
-      return {
-        ok: false,
-        error: 'Dieser Benutzername ist bereits vergeben. Jeder Name darf nur einmal verwendet werden.',
-      };
+    if (!usernameFree) {
+      return {ok: false, error: `Der Benutzername „${cleanUsername}“ ist bereits vergeben.`};
     }
-    if (displayNameClaimId !== usernameClaimId && !(await isClaimAvailable(displayNameClaimId))) {
-      return {
-        ok: false,
-        error: 'Dieser Anzeigename ist bereits vergeben. Jeder Name darf nur einmal verwendet werden.',
-      };
+    if (!displayFree) {
+      return {ok: false, error: `Der Anzeigename „${cleanDisplay}“ wird bereits verwendet.`};
     }
 
-    const settings = await loadCloudPlatformSettings();
+    const settings = await loadCloudPlatformSettings().catch(() => DEFAULT_CLOUD_SETTINGS);
+    const authEmail = hasRealEmail ? rawEmail : await usernameToSyntheticEmail(usernameLower);
 
-    // Use a secondary Firebase app so creating a new user never signs out the active Admin
-    secondaryApp = initializeApp(firebaseProjectConfig, `admin-create-${Date.now()}`);
+    secondaryApp = initializeApp(
+      firebaseClientConfig,
+      `admin-create-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    );
     const secondaryAuth = getAuth(secondaryApp);
+    secondaryAuth.languageCode = 'de';
+    await setPersistence(secondaryAuth, inMemoryPersistence);
+
     const cred = await createUserWithEmailAndPassword(
       secondaryAuth,
-      toSyntheticEmail(usernameLower),
+      authEmail,
       payload.password,
     );
-    const newUid = cred.user.uid;
-    await signOut(secondaryAuth).catch(() => undefined);
-    await deleteApp(secondaryApp).catch(() => undefined);
-    secondaryApp = null;
+    secondaryUser = cred.user;
 
-    const cleanProgress = sanitizeCloudProgress(undefined, settings.defaultWeeklyGoal);
+    const progress = sanitizeProgressForFirestore(undefined, settings.defaultWeeklyGoal);
+    const nowIso = new Date().toISOString();
+    const userPayload: FirestoreUserDoc = {
+      uid: secondaryUser.uid,
+      username: cleanUsername,
+      usernameLower,
+      usernameClaimId,
+      displayName: cleanDisplay,
+      displayNameLower: displayLower,
+      displayNameClaimId: displayClaimId,
+      role: payload.role,
+      authProvider: 'password',
+      progress,
+    };
+
     const batch = writeBatch(db);
+    batch.set(doc(db, 'users', secondaryUser.uid), {
+      ...userPayload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
 
-    if (usernameClaimId === displayNameClaimId) {
+    if (usernameClaimId === displayClaimId) {
       batch.set(doc(db, 'nameClaims', usernameClaimId), {
-        ownerId: newUid,
+        ownerId: secondaryUser.uid,
         kind: 'both',
         createdAt: serverTimestamp(),
       });
     } else {
       batch.set(doc(db, 'nameClaims', usernameClaimId), {
-        ownerId: newUid,
+        ownerId: secondaryUser.uid,
         kind: 'username',
         createdAt: serverTimestamp(),
       });
-      batch.set(doc(db, 'nameClaims', displayNameClaimId), {
-        ownerId: newUid,
+      batch.set(doc(db, 'nameClaims', displayClaimId), {
+        ownerId: secondaryUser.uid,
         kind: 'display',
         createdAt: serverTimestamp(),
       });
     }
 
-    if (chosenRole === 'admin') {
-      batch.set(doc(db, 'admins', newUid), {
-        uid: newUid,
+    if (payload.role === 'admin') {
+      batch.set(doc(db, 'admins', secondaryUser.uid), {
+        uid: secondaryUser.uid,
         grantedBy: actorUid,
         createdAt: serverTimestamp(),
       });
     }
 
-    batch.set(doc(db, 'users', newUid), {
-      uid: newUid,
-      username: cleanUsername,
-      usernameLower,
-      usernameClaimId,
-      displayName: cleanDisplayName,
-      displayNameLower,
-      displayNameClaimId,
-      role: chosenRole,
-      authProvider: 'password',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-      progress: cleanProgress,
-    });
+    batch.set(
+      doc(collection(db, 'auditLog')),
+      buildAuditPayload(
+        actorUid,
+        actorUsername,
+        'Konto angelegt',
+        `Neues Konto @${cleanUsername} mit Rang ${payload.role} erstellt.`,
+        cleanUsername,
+      ),
+    );
 
-    const auditId = createDocumentId('audit');
-    batch.set(doc(db, 'auditLog', auditId), {
-      actorUid,
-      actorUsername: actorUsername.slice(0, 32),
-      action: 'Konto erstellt',
-      target: cleanUsername.slice(0, 32),
-      details: `Neues Cloud-Konto @${cleanUsername} mit Rang ${chosenRole} angelegt.`.slice(0, 300),
-      createdAt: serverTimestamp(),
-    });
+    await batch.commit();
 
-    try {
-      await batch.commit();
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, `users/${newUid}`);
+    let verificationSent = false;
+    if (hasRealEmail) {
+      try {
+        await sendEmailVerification(secondaryUser);
+        verificationSent = true;
+      } catch {
+        // Optional best-effort verification link
+      }
     }
 
-    const createdSnap = await getDoc(doc(db, 'users', newUid));
-    if (!createdSnap.exists()) {
-      return {ok: false, error: 'Neu angelegtes Konto konnte nicht geladen werden.'};
-    }
-    return {ok: true, account: toAdminUserDetail(createdSnap.data() as StoredCloudUser)};
+    return {
+      ok: true,
+      verificationSent,
+      account: docToAdminDetail({...userPayload, createdAt: nowIso, updatedAt: nowIso}),
+    };
   } catch (error) {
-    if (secondaryApp) {
-      await deleteApp(secondaryApp).catch(() => undefined);
+    if (secondaryUser) {
+      await deleteUser(secondaryUser).catch(() => undefined);
+    }
+    const code =
+      error && typeof error === 'object' && 'code' in error
+        ? String((error as {code?: unknown}).code || '')
+        : '';
+    if (!hasRealEmail && code === 'auth/email-already-in-use') {
+      return {
+        ok: false,
+        error: `Der Benutzername „${cleanUsername}“ ist bereits vergeben.`,
+      };
     }
     return mapFirebaseAuthError(error);
+  } finally {
+    if (secondaryApp) {
+      await signOut(getAuth(secondaryApp)).catch(() => undefined);
+      await deleteApp(secondaryApp).catch(() => undefined);
+    }
   }
 }
 
 export async function cloudAdminUpdateUser(
   actorUid: string,
   actorUsername: string,
-  targetUid: string,
-  payload: {displayName?: string; weeklyGoal?: number; role?: UserRole; resetProgress?: boolean},
+  targetUserId: string,
+  payload: {
+    displayName?: string;
+    weeklyGoal?: number;
+    role?: UserRole;
+    resetProgress?: boolean;
+  },
 ): Promise<CloudAuthResult<{account: AdminUserDetail}>> {
-  const path = `users/${targetUid}`;
   try {
-    const snap = await getDoc(doc(db, 'users', targetUid));
+    const userRef = doc(db, 'users', targetUserId);
+    const snap = await getDoc(userRef);
     if (!snap.exists()) {
-      return {ok: false, error: 'Zielkonto nicht gefunden.'};
+      return {ok: false, error: 'Konto wurde nicht gefunden.'};
     }
-    const target = snap.data() as StoredCloudUser;
-    const currentRole = resolveRole(target);
+    const current = snap.data() as FirestoreUserDoc;
+
+    const nextRole = payload.role ?? current.role;
+    if (current.usernameLower === 'admin' && nextRole !== 'admin') {
+      return {ok: false, error: 'Der Rang des Haupt-Admins kann nicht geändert werden.'};
+    }
+
+    const nextDisplay = (payload.displayName?.trim() || current.displayName).slice(0, 32);
+    const nextDisplayLower = nextDisplay.trim().toLowerCase();
+    if (nextDisplayLower === 'admin' && current.usernameLower !== 'admin') {
+      return {ok: false, error: 'Der Anzeigename „admin“ ist reserviert.'};
+    }
+
+    const nextDisplayClaimId = await computeNameClaimId(nextDisplayLower);
+    const claimChanged = nextDisplayClaimId !== current.displayNameClaimId;
+    if (
+      claimChanged &&
+      nextDisplayClaimId !== current.usernameClaimId &&
+      !(await isClaimAvailable(nextDisplayClaimId, targetUserId))
+    ) {
+      return {
+        ok: false,
+        error: `Der Anzeigename „${nextDisplay}“ wird bereits verwendet.`,
+      };
+    }
+
+    const currentProgress = sanitizeProgressForFirestore(current.progress);
+    const nextGoal =
+      typeof payload.weeklyGoal === 'number'
+        ? clampInt(payload.weeklyGoal, 1, 20, currentProgress.weeklyGoal)
+        : currentProgress.weeklyGoal;
+
+    const nextProgress: LearningProgress = payload.resetProgress
+      ? sanitizeProgressForFirestore({weeklyGoal: nextGoal}, nextGoal)
+      : {...currentProgress, weeklyGoal: nextGoal};
+
     const changes: string[] = [];
+    if (nextRole !== current.role) changes.push(`Rang: ${current.role} → ${nextRole}`);
+    if (nextDisplay !== current.displayName) {
+      changes.push(`Name: „${current.displayName}“ → „${nextDisplay}“`);
+    }
+    if (nextGoal !== currentProgress.weeklyGoal) {
+      changes.push(`Wochenziel: ${nextGoal}/Woche`);
+    }
+    if (payload.resetProgress) changes.push('Lernstand zurückgesetzt');
+
     const batch = writeBatch(db);
-    const updates: Record<string, unknown> = {updatedAt: serverTimestamp()};
+    batch.update(userRef, {
+      displayName: nextDisplay,
+      displayNameLower: nextDisplayLower,
+      displayNameClaimId: nextDisplayClaimId,
+      role: nextRole,
+      progress: nextProgress,
+      updatedAt: serverTimestamp(),
+    });
 
-    if (payload.displayName !== undefined) {
-      const nextDisplay = sanitizeDisplayName(payload.displayName, target.username);
-      const nextDisplayLower = nextDisplay.trim().toLowerCase();
-      if (target.usernameLower !== 'admin' && nextDisplayLower === 'admin') {
-        return {ok: false, error: 'Der Name „admin“ ist für das Admin-Konto reserviert.'};
+    if (claimChanged) {
+      if (current.displayNameClaimId === current.usernameClaimId) {
+        batch.update(doc(db, 'nameClaims', current.usernameClaimId), {kind: 'username'});
+      } else {
+        batch.delete(doc(db, 'nameClaims', current.displayNameClaimId));
       }
-      const nextClaimId = await computeNameClaimId(nextDisplayLower);
-      if (nextClaimId !== target.displayNameClaimId) {
-        const available = await isClaimAvailable(nextClaimId, target.uid);
-        if (!available) {
-          return {
-            ok: false,
-            error:
-              'Dieser Anzeigename ist bereits vergeben. Jeder Name darf nur einmal verwendet werden.',
-          };
-        }
-        if (target.displayNameClaimId === target.usernameClaimId) {
-          batch.update(doc(db, 'nameClaims', target.usernameClaimId), {kind: 'username'});
-        } else {
-          batch.delete(doc(db, 'nameClaims', target.displayNameClaimId));
-        }
-        if (nextClaimId === target.usernameClaimId) {
-          batch.update(doc(db, 'nameClaims', target.usernameClaimId), {kind: 'both'});
-        } else {
-          batch.set(doc(db, 'nameClaims', nextClaimId), {
-            ownerId: target.uid,
-            kind: 'display',
-            createdAt: serverTimestamp(),
-          });
-        }
-      }
-      if (nextDisplay !== target.displayName) {
-        updates.displayName = nextDisplay;
-        updates.displayNameLower = nextDisplayLower;
-        updates.displayNameClaimId = nextClaimId;
-        changes.push(`Name -> ${nextDisplay}`);
+
+      if (nextDisplayClaimId === current.usernameClaimId) {
+        batch.update(doc(db, 'nameClaims', current.usernameClaimId), {kind: 'both'});
+      } else {
+        batch.set(doc(db, 'nameClaims', nextDisplayClaimId), {
+          ownerId: targetUserId,
+          kind: 'display',
+          createdAt: serverTimestamp(),
+        });
       }
     }
 
-    let nextProgress = sanitizeCloudProgress(target.progress, target.progress?.weeklyGoal || 5);
-    let progressChanged = false;
-
-    if (payload.weeklyGoal !== undefined) {
-      const nextGoal = clampInt(payload.weeklyGoal, 1, 20, nextProgress.weeklyGoal);
-      if (nextGoal !== nextProgress.weeklyGoal) {
-        nextProgress = {...nextProgress, weeklyGoal: nextGoal};
-        progressChanged = true;
-        changes.push(`Wochenziel -> ${nextGoal}`);
-      }
-    }
-
-    if (payload.resetProgress === true) {
-      nextProgress = sanitizeCloudProgress(undefined, nextProgress.weeklyGoal || 5);
-      progressChanged = true;
-      changes.push('Lernstand zurückgesetzt');
-    }
-
-    if (progressChanged) {
-      updates.progress = nextProgress;
-    }
-
-    if (payload.role !== undefined) {
-      if (!isValidRole(payload.role)) {
-        return {ok: false, error: 'Ungültiger Rang. Erlaubt sind Admin, Lehrer oder Schüler.'};
-      }
-      if (target.usernameLower === 'admin' && payload.role !== 'admin') {
-        return {ok: false, error: 'Das Konto „admin“ behält immer Adminrechte.'};
-      }
-      if (target.uid === actorUid && payload.role !== 'admin') {
-        return {ok: false, error: 'Du kannst dir deine eigenen Adminrechte hier nicht entziehen.'};
-      }
-      if (currentRole !== payload.role) {
-        updates.role = payload.role;
-        changes.push(`Rang -> ${payload.role}`);
-        if (payload.role === 'admin') {
-          batch.set(doc(db, 'admins', target.uid), {
-            uid: target.uid,
+    if (nextRole !== current.role) {
+      const adminRef = doc(db, 'admins', targetUserId);
+      if (nextRole === 'admin') {
+        const existingGrant = await getDoc(adminRef);
+        if (!existingGrant.exists()) {
+          batch.set(adminRef, {
+            uid: targetUserId,
             grantedBy: actorUid,
             createdAt: serverTimestamp(),
           });
-        } else if (currentRole === 'admin') {
-          batch.delete(doc(db, 'admins', target.uid));
+        }
+      } else if (targetUserId !== actorUid) {
+        const existingGrant = await getDoc(adminRef);
+        if (existingGrant.exists()) {
+          batch.delete(adminRef);
         }
       }
     }
 
     if (changes.length > 0) {
-      batch.update(doc(db, 'users', target.uid), updates);
-      const auditId = createDocumentId('audit');
-      batch.set(doc(db, 'auditLog', auditId), {
-        actorUid,
-        actorUsername: actorUsername.slice(0, 32),
-        action: payload.resetProgress
-          ? 'Fortschritt zurückgesetzt'
-          : payload.role !== undefined && changes.length === 1
-            ? 'Rang geändert'
-            : 'Konto bearbeitet',
-        target: target.username.slice(0, 32),
-        details: `@${target.username}: ${changes.join(', ')}`.slice(0, 300),
-        createdAt: serverTimestamp(),
-      });
-
-      try {
-        await batch.commit();
-      } catch (error) {
-        handleFirestoreError(error, OperationType.UPDATE, path);
-      }
+      batch.set(
+        doc(collection(db, 'auditLog')),
+        buildAuditPayload(
+          actorUid,
+          actorUsername,
+          payload.resetProgress ? 'Lernstand zurückgesetzt' : 'Konto bearbeitet',
+          changes.join(' · '),
+          current.username,
+        ),
+      );
     }
 
-    const updatedSnap = await getDoc(doc(db, 'users', target.uid));
-    if (!updatedSnap.exists()) {
-      return {ok: false, error: 'Aktualisiertes Konto nicht gefunden.'};
-    }
-    return {ok: true, account: toAdminUserDetail(updatedSnap.data() as StoredCloudUser)};
+    await batch.commit();
+
+    return {
+      ok: true,
+      account: docToAdminDetail({
+        ...current,
+        displayName: nextDisplay,
+        displayNameLower: nextDisplayLower,
+        displayNameClaimId: nextDisplayClaimId,
+        role: nextRole,
+        progress: nextProgress,
+      }),
+    };
   } catch (error) {
     return mapFirebaseAuthError(error);
   }
@@ -1186,53 +1436,45 @@ export async function cloudAdminUpdateUser(
 export async function cloudAdminDeleteUser(
   actorUid: string,
   actorUsername: string,
-  targetUid: string,
+  targetUserId: string,
 ): Promise<CloudAuthResult> {
-  const path = `users/${targetUid}`;
+  if (targetUserId === actorUid) {
+    return {ok: false, error: 'Du kannst dein eigenes Konto nicht löschen.'};
+  }
   try {
-    if (targetUid === actorUid) {
-      return {ok: false, error: 'Du kannst dein eigenes angemeldetes Konto nicht löschen.'};
-    }
-    const snap = await getDoc(doc(db, 'users', targetUid));
+    const userRef = doc(db, 'users', targetUserId);
+    const snap = await getDoc(userRef);
     if (!snap.exists()) {
-      return {ok: false, error: 'Zielkonto nicht gefunden.'};
+      return {ok: false, error: 'Konto wurde nicht gefunden.'};
     }
-    const target = snap.data() as StoredCloudUser;
+    const target = snap.data() as FirestoreUserDoc;
     if (target.usernameLower === 'admin') {
-      return {ok: false, error: 'Das Hauptkonto „admin“ kann nicht gelöscht werden.'};
+      return {ok: false, error: 'Das Haupt-Admin-Konto kann nicht gelöscht werden.'};
     }
+
+    const adminRef = doc(db, 'admins', targetUserId);
+    const adminSnap = await getDoc(adminRef);
 
     const batch = writeBatch(db);
-    batch.delete(doc(db, 'users', target.uid));
-    if (target.usernameClaimId) {
-      batch.delete(doc(db, 'nameClaims', target.usernameClaimId));
-    }
-    if (target.displayNameClaimId && target.displayNameClaimId !== target.usernameClaimId) {
+    batch.delete(userRef);
+    batch.delete(doc(db, 'nameClaims', target.usernameClaimId));
+    if (target.displayNameClaimId !== target.usernameClaimId) {
       batch.delete(doc(db, 'nameClaims', target.displayNameClaimId));
     }
-    if (resolveRole(target) === 'admin') {
-      batch.delete(doc(db, 'admins', target.uid));
+    if (adminSnap.exists()) {
+      batch.delete(adminRef);
     }
-
-    const auditId = createDocumentId('audit');
-    batch.set(doc(db, 'auditLog', auditId), {
-      actorUid,
-      actorUsername: actorUsername.slice(0, 32),
-      action: 'Konto gelöscht',
-      target: target.username.slice(0, 32),
-      details: `Cloud-Konto @${target.username} (${target.displayName}) wurde entfernt.`.slice(
-        0,
-        300,
+    batch.set(
+      doc(collection(db, 'auditLog')),
+      buildAuditPayload(
+        actorUid,
+        actorUsername,
+        'Konto gelöscht',
+        `Profil @${target.username} (${target.displayName}) aus der Cloud entfernt.`,
+        target.username,
       ),
-      createdAt: serverTimestamp(),
-    });
-
-    try {
-      await batch.commit();
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
-    }
-
+    );
+    await batch.commit();
     return {ok: true};
   } catch (error) {
     return mapFirebaseAuthError(error);
@@ -1242,41 +1484,35 @@ export async function cloudAdminDeleteUser(
 export async function cloudAdminUpdateSettings(
   actorUid: string,
   actorUsername: string,
-  nextPartial: Partial<PlatformSettings>,
+  patch: Partial<PlatformSettings>,
 ): Promise<CloudAuthResult<{settings: PlatformSettings}>> {
-  const path = 'settings/platform';
   try {
-    const current = await loadCloudPlatformSettings();
-    const next = sanitizeCloudSettings(nextPartial, current);
+    const current = await loadCloudPlatformSettings().catch(() => DEFAULT_CLOUD_SETTINGS);
+    const merged = normalizeSettingsDoc({
+      ...current,
+      ...patch,
+      announcement: {
+        ...current.announcement,
+        ...(patch.announcement || {}),
+      },
+    });
 
-    const batch = writeBatch(db);
-    batch.set(doc(db, 'settings', 'platform'), {
-      allowRegistration: next.allowRegistration,
-      defaultWeeklyGoal: next.defaultWeeklyGoal,
-      showGuestNotice: next.showGuestNotice,
-      announcement: next.announcement,
+    await setDoc(doc(db, 'settings', 'platform'), {
+      ...merged,
       updatedAt: serverTimestamp(),
     });
 
-    const auditId = createDocumentId('audit');
-    batch.set(doc(db, 'auditLog', auditId), {
-      actorUid,
-      actorUsername: actorUsername.slice(0, 32),
-      action: 'Einstellungen gespeichert',
-      details: `Registrierung: ${next.allowRegistration ? 'offen' : 'gesperrt'}, Standard-Ziel: ${next.defaultWeeklyGoal}, Hinweisbanner: ${next.announcement.enabled ? 'aktiv' : 'aus'}.`.slice(
-        0,
-        300,
+    await setDoc(
+      doc(collection(db, 'auditLog')),
+      buildAuditPayload(
+        actorUid,
+        actorUsername,
+        'Einstellungen gespeichert',
+        `Registrierung: ${merged.allowRegistration ? 'offen' : 'pausiert'} · Ziel: ${merged.defaultWeeklyGoal}/Woche · Banner: ${merged.announcement.enabled ? 'aktiv' : 'aus'}`,
       ),
-      createdAt: serverTimestamp(),
-    });
+    );
 
-    try {
-      await batch.commit();
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, path);
-    }
-
-    return {ok: true, settings: next};
+    return {ok: true, settings: merged};
   } catch (error) {
     return mapFirebaseAuthError(error);
   }
@@ -1285,26 +1521,27 @@ export async function cloudAdminUpdateSettings(
 export async function cloudAdminListAuditLog(): Promise<
   CloudAuthResult<{entries: AdminAuditEntry[]}>
 > {
-  const path = 'auditLog';
   try {
-    const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(200));
+    const q = query(
+      collection(db, 'auditLog'),
+      orderBy('createdAt', 'desc'),
+      limit(200),
+    );
     const snap = await getDocs(q);
     const entries: AdminAuditEntry[] = snap.docs.map((d) => {
       const data = d.data() as Record<string, unknown>;
       return {
         id: d.id,
         timestamp: timestampToIso(data.createdAt),
-        actorUsername: typeof data.actorUsername === 'string' ? data.actorUsername : 'admin',
+        actorUsername:
+          typeof data.actorUsername === 'string' ? data.actorUsername : 'admin',
         action: typeof data.action === 'string' ? data.action : '',
-        ...(typeof data.target === 'string' ? {target: data.target} : {}),
+        ...(typeof data.target === 'string' && data.target ? {target: data.target} : {}),
         details: typeof data.details === 'string' ? data.details : '',
       };
     });
     return {ok: true, entries};
   } catch (error) {
-    if (isPermissionDeniedError(error)) {
-      handleFirestoreError(error, OperationType.LIST, path);
-    }
     return mapFirebaseAuthError(error);
   }
 }
@@ -1313,28 +1550,36 @@ export async function cloudAdminClearAuditLog(
   actorUid: string,
   actorUsername: string,
 ): Promise<CloudAuthResult<{entries: AdminAuditEntry[]}>> {
-  const path = 'auditLog';
   try {
-    const q = query(collection(db, path), limit(250));
+    const q = query(collection(db, 'auditLog'), limit(400));
     const snap = await getDocs(q);
     const batch = writeBatch(db);
     for (const d of snap.docs) {
       batch.delete(d.ref);
     }
-    const auditId = createDocumentId('audit');
-    batch.set(doc(db, 'auditLog', auditId), {
-      actorUid,
-      actorUsername: actorUsername.slice(0, 32),
-      action: 'Protokoll geleert',
-      details: 'Ältere Einträge wurden gelöscht.',
-      createdAt: serverTimestamp(),
-    });
-    try {
-      await batch.commit();
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
-    }
-    return cloudAdminListAuditLog();
+    const freshRef = doc(collection(db, 'auditLog'));
+    batch.set(
+      freshRef,
+      buildAuditPayload(
+        actorUid,
+        actorUsername,
+        'Protokoll geleert',
+        `${snap.size} ältere Einträge entfernt.`,
+      ),
+    );
+    await batch.commit();
+    return {
+      ok: true,
+      entries: [
+        {
+          id: freshRef.id,
+          timestamp: new Date().toISOString(),
+          actorUsername,
+          action: 'Protokoll geleert',
+          details: `${snap.size} ältere Einträge entfernt.`,
+        },
+      ],
+    };
   } catch (error) {
     return mapFirebaseAuthError(error);
   }

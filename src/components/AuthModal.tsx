@@ -10,6 +10,8 @@ import {
   GraduationCap,
   KeyRound,
   LogOut,
+  Mail,
+  MailCheck,
   RefreshCw,
   Shield,
   ShieldCheck,
@@ -20,8 +22,10 @@ import {
 import {catalog, questionCount, slug} from '../data/catalog';
 import {useAuth} from '../context/AuthContext';
 import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
   FIREBASE_CONSOLE_AUTH_PROVIDERS_URL,
   FIREBASE_CONSOLE_AUTH_SETTINGS_URL,
+  isValidEmailFormat,
 } from '../utils/cloudAccounts';
 import type {AccountSummary, AuthModalMode, CategoryTint, UserRole} from '../types/math';
 
@@ -76,6 +80,9 @@ export function AuthModal({
     loginWithGoogle,
     register,
     login,
+    sendPasswordReset,
+    resendVerificationEmail,
+    refreshVerification,
     logout,
     updateProfile,
     changePassword,
@@ -83,11 +90,18 @@ export function AuthModal({
     updateUserRole,
   } = useAuth();
 
+  const [loginIdentifier, setLoginIdentifier] = useState('');
+  const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
   const [keepGuestProgress, setKeepGuestProgress] = useState(true);
+
+  const [resetMode, setResetMode] = useState(false);
+  const [resetEmail, setResetEmail] = useState('');
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [verifyBusy, setVerifyBusy] = useState<'check' | 'resend' | null>(null);
 
   const [editDisplayName, setEditDisplayName] = useState('');
   const [editGoal, setEditGoal] = useState(5);
@@ -126,8 +140,10 @@ export function AuthModal({
     if (!mode) return;
     setError(null);
     setErrorCode(null);
+    setStatusMessage(null);
     setPasswordSuccess(null);
     setAccountsError(null);
+    setResetMode(false);
     if (user) {
       setEditDisplayName(user.displayName);
       setEditGoal(user.progress.weeklyGoal);
@@ -185,9 +201,16 @@ export function AuthModal({
       ? 'register'
       : 'login';
 
+  const isPendingOwnerAdmin = Boolean(
+    user?.email &&
+      !user.emailVerified &&
+      user.email.trim().toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL,
+  );
+
   const handleGoogleSignIn = async () => {
     setError(null);
     setErrorCode(null);
+    setStatusMessage(null);
     setSubmitting(true);
     const result = await loginWithGoogle(keepGuestProgress);
     setSubmitting(false);
@@ -208,12 +231,22 @@ export function AuthModal({
     e.preventDefault();
     setError(null);
     setErrorCode(null);
-    if (!username.trim() || !password) {
-      setError('Bitte gib Benutzername und Passwort ein.');
+    setStatusMessage(null);
+    const trimmed = loginIdentifier.trim();
+    if (!trimmed) {
+      setError('Bitte gib deinen Benutzernamen oder deine E-Mail-Adresse ein.');
+      return;
+    }
+    if (trimmed.includes('@') && !isValidEmailFormat(trimmed)) {
+      setError('Bitte gib eine gültige E-Mail-Adresse ein.');
+      return;
+    }
+    if (!password) {
+      setError('Bitte gib dein Passwort ein.');
       return;
     }
     setSubmitting(true);
-    const result = await login({username: username.trim(), password});
+    const result = await login({identifier: trimmed, password});
     setSubmitting(false);
     if (!result.ok) {
       setError(result.error);
@@ -226,13 +259,50 @@ export function AuthModal({
     onClose();
   };
 
+  const handlePasswordResetSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setErrorCode(null);
+    setStatusMessage(null);
+    const trimmedEmail = resetEmail.trim();
+    if (!isValidEmailFormat(trimmedEmail)) {
+      setError('Bitte gib eine gültige E-Mail-Adresse ein.');
+      return;
+    }
+    setSubmitting(true);
+    const result = await sendPasswordReset(trimmedEmail);
+    setSubmitting(false);
+    if (!result.ok) {
+      setError(result.error);
+      setErrorCode(result.code ?? null);
+      return;
+    }
+    setLoginIdentifier(trimmedEmail);
+    setResetMode(false);
+    setStatusMessage(
+      `Falls ein Konto für ${trimmedEmail} existiert, wurde ein Link zum Zurücksetzen des Passworts gesendet (prüfe ggf. den Spam-Ordner).`,
+    );
+    onNotify('Passwort-Reset-E-Mail gesendet.');
+  };
+
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setErrorCode(null);
+    setStatusMessage(null);
+    const trimmedEmail = email.trim().toLowerCase();
     const trimmedUser = username.trim();
+
     if (!/^[a-zA-Z0-9_.-]{3,24}$/.test(trimmedUser)) {
       setError('Benutzername: 3–24 Zeichen (Buchstaben, Zahlen, _, ., -).');
+      return;
+    }
+    if (trimmedUser.toLowerCase() === 'admin' || displayName.trim().toLowerCase() === 'admin') {
+      setError('Der Name „admin“ ist reserviert. Bitte wähle einen anderen Namen.');
+      return;
+    }
+    if (trimmedEmail && !isValidEmailFormat(trimmedEmail)) {
+      setError('Bitte gib eine gültige E-Mail-Adresse ein oder lasse das Feld leer.');
       return;
     }
     if (password.length < 8) {
@@ -246,6 +316,7 @@ export function AuthModal({
 
     setSubmitting(true);
     const result = await register({
+      email: trimmedEmail || undefined,
       username: trimmedUser,
       password,
       displayName: displayName.trim() || trimmedUser,
@@ -259,8 +330,63 @@ export function AuthModal({
     }
     setPassword('');
     setPasswordConfirm('');
-    onNotify('Cloud-Profil erstellt und sicher gespeichert.');
+
+    if (trimmedEmail === BOOTSTRAPPED_ADMIN_EMAIL) {
+      onNotify(
+        result.verificationSent
+          ? 'Konto erstellt! Bestätige deine E-Mail für Admin-Rechte.'
+          : 'Konto erstellt! Bestätige deine E-Mail im Profil für Admin-Rechte.',
+      );
+      onChangeMode('profile');
+      return;
+    }
+
+    onNotify(
+      result.hasRealEmail && result.verificationSent
+        ? 'Cloud-Profil erstellt. Bestätigungslink wurde an deine E-Mail gesendet.'
+        : 'Cloud-Profil erstellt und sicher gespeichert.',
+    );
     onClose();
+  };
+
+  const handleCheckVerification = async () => {
+    setError(null);
+    setStatusMessage(null);
+    setVerifyBusy('check');
+    const result = await refreshVerification();
+    setVerifyBusy(null);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    if (result.upgradedToAdmin) {
+      setStatusMessage('E-Mail bestätigt – deine Admin-Rechte wurden automatisch aktiviert!');
+      onNotify('Admin-Rechte aktiviert!');
+      void loadManagedAccounts();
+    } else if (result.verified) {
+      setStatusMessage('Deine E-Mail-Adresse ist jetzt bestätigt.');
+      onNotify('E-Mail-Adresse bestätigt.');
+    } else {
+      setStatusMessage(
+        'Noch nicht bestätigt. Bitte öffne zuerst den Link in deinem Postfach (ggf. Spam-Ordner) und klicke dann erneut.',
+      );
+    }
+  };
+
+  const handleResendVerification = async () => {
+    setError(null);
+    setStatusMessage(null);
+    setVerifyBusy('resend');
+    const result = await resendVerificationEmail();
+    setVerifyBusy(null);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setStatusMessage(
+      `Ein neuer Bestätigungslink wurde an ${user?.email || 'deine E-Mail-Adresse'} gesendet.`,
+    );
+    onNotify('Bestätigungslink erneut gesendet.');
   };
 
   const handleProfileSave = async (e: React.FormEvent) => {
@@ -330,6 +456,8 @@ export function AuthModal({
 
   const handleLogout = async () => {
     await logout();
+    setLoginIdentifier('');
+    setEmail('');
     setUsername('');
     setPassword('');
     setPasswordSectionOpen(false);
@@ -361,8 +489,10 @@ export function AuthModal({
               {activeTab === 'profile'
                 ? 'Dein Lernprofil'
                 : activeTab === 'register'
-                  ? 'Profil erstellen'
-                  : 'Anmelden'}
+                  ? 'Konto erstellen'
+                  : resetMode
+                    ? 'Passwort zurücksetzen'
+                    : 'Anmelden'}
             </h2>
           </div>
 
@@ -383,6 +513,9 @@ export function AuthModal({
               type="button"
               onClick={() => {
                 setError(null);
+                setErrorCode(null);
+                setStatusMessage(null);
+                setResetMode(false);
                 onChangeMode('login');
               }}
               className={`h-9 rounded-lg text-xs font-semibold transition-colors ${
@@ -397,6 +530,9 @@ export function AuthModal({
               type="button"
               onClick={() => {
                 setError(null);
+                setErrorCode(null);
+                setStatusMessage(null);
+                setResetMode(false);
                 onChangeMode('register');
               }}
               className={`h-9 rounded-lg text-xs font-semibold transition-colors ${
@@ -407,43 +543,6 @@ export function AuthModal({
             >
               Konto erstellen
             </button>
-          </div>
-        )}
-
-        {activeTab !== 'profile' && (
-          <div className="mb-4 space-y-3">
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => void handleGoogleSignIn()}
-              className="w-full h-11 rounded-xl border border-border bg-white hover:bg-surface-muted/70 disabled:opacity-60 text-xs font-semibold text-ink inline-flex items-center justify-center gap-2.5 transition-colors"
-            >
-              <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  fill="#4285F4"
-                  d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-                />
-                <path
-                  fill="#EA4335"
-                  d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-                />
-              </svg>
-              <span>{submitting ? 'Verbindet …' : 'Mit Google in der Cloud anmelden'}</span>
-            </button>
-
-            <div className="flex items-center gap-3 text-[11px] text-ink-subtle">
-              <span className="h-px flex-1 bg-border" />
-              <span>oder mit Benutzername & Passwort</span>
-              <span className="h-px flex-1 bg-border" />
-            </div>
           </div>
         )}
 
@@ -463,7 +562,7 @@ export function AuthModal({
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 pl-6 font-semibold underline hover:opacity-80"
               >
-                <span>Anmeldemethode in Firebase Console öffnen</span>
+                <span>E-Mail/Passwort in Firebase Console aktivieren</span>
                 <ExternalLink className="w-3 h-3" aria-hidden="true" />
               </a>
             )}
@@ -481,42 +580,73 @@ export function AuthModal({
           </div>
         )}
 
-        {passwordSuccess && (
+        {(statusMessage || passwordSuccess) && (
           <div
             role="status"
             className="mb-4 rounded-xl border border-emerald-200 bg-emerald-soft px-3.5 py-2.5 text-xs text-emerald-ok flex items-start gap-2"
           >
             <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-            <span>{passwordSuccess}</span>
+            <span>{statusMessage || passwordSuccess}</span>
           </div>
         )}
 
-        {activeTab === 'login' && (
+        {activeTab === 'login' && !resetMode && (
           <form onSubmit={handleLoginSubmit} className="space-y-3.5">
             <div>
-              <label htmlFor="loginUsername" className="block text-xs font-medium text-ink-muted mb-1">
-                Benutzername
+              <label
+                htmlFor="loginIdentifier"
+                className="block text-xs font-medium text-ink-muted mb-1"
+              >
+                Benutzername oder E-Mail-Adresse
               </label>
               <div className="relative">
-                <User className="w-4 h-4 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                {loginIdentifier.includes('@') ? (
+                  <Mail
+                    className="w-4 h-4 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <User
+                    className="w-4 h-4 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2"
+                    aria-hidden="true"
+                  />
+                )}
                 <input
-                  id="loginUsername"
+                  id="loginIdentifier"
                   type="text"
                   autoComplete="username"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="z. B. lena.mathe"
+                  value={loginIdentifier}
+                  onChange={(e) => setLoginIdentifier(e.target.value)}
+                  placeholder="z. B. lena.mathe oder name@beispiel.de"
                   className="w-full h-11 rounded-xl border border-border bg-canvas pl-9 pr-3 text-sm text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="loginPassword" className="block text-xs font-medium text-ink-muted mb-1">
-                Passwort
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label htmlFor="loginPassword" className="text-xs font-medium text-ink-muted">
+                  Passwort
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setErrorCode(null);
+                    setStatusMessage(null);
+                    setResetEmail(loginIdentifier.includes('@') ? loginIdentifier.trim() : '');
+                    setResetMode(true);
+                  }}
+                  className="text-[11px] font-medium text-accent hover:text-accent-hover transition-colors"
+                >
+                  Passwort vergessen?
+                </button>
+              </div>
               <div className="relative">
-                <KeyRound className="w-4 h-4 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                <KeyRound
+                  className="w-4 h-4 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
                 <input
                   id="loginPassword"
                   type="password"
@@ -539,6 +669,56 @@ export function AuthModal({
           </form>
         )}
 
+        {activeTab === 'login' && resetMode && (
+          <form onSubmit={handlePasswordResetSubmit} className="space-y-3.5">
+            <p className="text-xs text-ink-muted leading-relaxed">
+              Gib die hinterlegte E-Mail-Adresse deines Kontos ein. Wir schicken dir einen Link für
+              ein neues Passwort. (Nur möglich, wenn beim Konto eine E-Mail-Adresse angegeben wurde.)
+            </p>
+            <div>
+              <label htmlFor="resetEmail" className="block text-xs font-medium text-ink-muted mb-1">
+                E-Mail-Adresse
+              </label>
+              <div className="relative">
+                <Mail
+                  className="w-4 h-4 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+                <input
+                  id="resetEmail"
+                  type="email"
+                  autoComplete="email"
+                  value={resetEmail}
+                  onChange={(e) => setResetEmail(e.target.value)}
+                  placeholder="name@beispiel.de"
+                  className="w-full h-11 rounded-xl border border-border bg-canvas pl-9 pr-3 text-sm text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <button
+                type="submit"
+                disabled={submitting}
+                className="flex-1 h-11 rounded-xl bg-ink text-white hover:bg-ink/90 disabled:opacity-60 text-xs font-semibold transition-colors"
+              >
+                {submitting ? 'Wird gesendet …' : 'Reset-Link senden'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setErrorCode(null);
+                  setResetMode(false);
+                }}
+                className="h-11 px-4 rounded-xl border border-border text-xs font-semibold text-ink-muted hover:text-ink hover:bg-surface-muted/70 transition-colors"
+              >
+                Zurück
+              </button>
+            </div>
+          </form>
+        )}
+
         {activeTab === 'register' && (
           <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
             {!platformSettings.allowRegistration && (
@@ -547,45 +727,81 @@ export function AuthModal({
                 können sich weiterhin anmelden.
               </div>
             )}
-            <div>
-              <label htmlFor="regUsername" className="block text-xs font-medium text-ink-muted mb-1">
-                Benutzername
-              </label>
-              <input
-                id="regUsername"
-                type="text"
-                autoComplete="username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="z. B. max_rechnet"
-                className="w-full h-11 rounded-xl border border-border bg-canvas px-3 text-sm text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
-              />
-              <span className="block text-[11px] text-ink-subtle mt-1">
-                3–24 Zeichen (Buchstaben, Zahlen, _, ., -) · Ohne E-Mail · Jeder Name nur einmal
-              </span>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="regUsername"
+                  className="block text-xs font-medium text-ink-muted mb-1"
+                >
+                  Benutzername *
+                </label>
+                <input
+                  id="regUsername"
+                  type="text"
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="z. B. max_rechnet"
+                  className="w-full h-11 rounded-xl border border-border bg-canvas px-3 text-sm text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="regDisplayName"
+                  className="block text-xs font-medium text-ink-muted mb-1"
+                >
+                  Anzeigename (optional)
+                </label>
+                <input
+                  id="regDisplayName"
+                  type="text"
+                  maxLength={32}
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="z. B. Max"
+                  className="w-full h-11 rounded-xl border border-border bg-canvas px-3 text-sm text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
+                />
+              </div>
             </div>
+            <p className="text-[11px] text-ink-subtle -mt-2">
+              3–24 Zeichen (Buchstaben, Zahlen, _, ., -) · Jeder Benutzer- und Anzeigename ist
+              eindeutig.
+            </p>
 
             <div>
-              <label htmlFor="regDisplayName" className="block text-xs font-medium text-ink-muted mb-1">
-                Anzeigename (optional)
+              <label htmlFor="regEmail" className="block text-xs font-medium text-ink-muted mb-1">
+                E-Mail-Adresse (optional)
               </label>
-              <input
-                id="regDisplayName"
-                type="text"
-                maxLength={32}
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="Wie möchtest du begrüßt werden?"
-                className="w-full h-11 rounded-xl border border-border bg-canvas px-3 text-sm text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
-              />
+              <div className="relative">
+                <Mail
+                  className="w-4 h-4 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+                <input
+                  id="regEmail"
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@beispiel.de (kann leer bleiben)"
+                  className="w-full h-11 rounded-xl border border-border bg-canvas pl-9 pr-3 text-sm text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
+                />
+              </div>
               <span className="block text-[11px] text-ink-subtle mt-1">
-                Jeder Benutzer- und Anzeigename darf nur einmal verwendet werden.
+                {email.trim()
+                  ? 'Mit E-Mail meldest du dich über diese Adresse an und kannst dein Passwort zurücksetzen.'
+                  : 'Ohne E-Mail meldest du dich einfach mit Benutzername & Passwort an.'}
               </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label htmlFor="regPassword" className="block text-xs font-medium text-ink-muted mb-1">
+                <label
+                  htmlFor="regPassword"
+                  className="block text-xs font-medium text-ink-muted mb-1"
+                >
                   Passwort
                 </label>
                 <input
@@ -600,7 +816,10 @@ export function AuthModal({
               </div>
 
               <div>
-                <label htmlFor="regPasswordConfirm" className="block text-xs font-medium text-ink-muted mb-1">
+                <label
+                  htmlFor="regPasswordConfirm"
+                  className="block text-xs font-medium text-ink-muted mb-1"
+                >
                   Passwort wiederholen
                 </label>
                 <input
@@ -634,9 +853,46 @@ export function AuthModal({
               className="w-full h-11 rounded-xl bg-ink text-white hover:bg-ink/90 disabled:opacity-60 text-xs font-semibold transition-colors inline-flex items-center justify-center gap-2"
             >
               <UserPlus className="w-4 h-4" aria-hidden="true" />
-              <span>{submitting ? 'Konto wird erstellt …' : 'Profil erstellen'}</span>
+              <span>{submitting ? 'Konto wird erstellt …' : 'Konto erstellen'}</span>
             </button>
           </form>
+        )}
+
+        {activeTab !== 'profile' && !resetMode && (
+          <div className="mt-4 space-y-3">
+            <div className="flex items-center gap-3 text-[11px] text-ink-subtle">
+              <span className="h-px flex-1 bg-border" />
+              <span>oder alternativ</span>
+              <span className="h-px flex-1 bg-border" />
+            </div>
+
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => void handleGoogleSignIn()}
+              className="w-full h-10 rounded-xl border border-border bg-white hover:bg-surface-muted/70 disabled:opacity-60 text-xs font-semibold text-ink inline-flex items-center justify-center gap-2.5 transition-colors"
+            >
+              <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="#4285F4"
+                  d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                />
+              </svg>
+              <span>{submitting ? 'Verbindet …' : 'Mit Google anmelden'}</span>
+            </button>
+          </div>
         )}
 
         {activeTab === 'profile' && user && (
@@ -654,13 +910,62 @@ export function AuthModal({
                     <span>{ROLE_META[user.role].label}</span>
                   </span>
                 </div>
-                <p className="text-xs text-ink-subtle font-mono mt-0.5">@{user.username}</p>
+                <p className="text-xs text-ink-subtle font-mono mt-0.5 truncate">@{user.username}</p>
+                {user.email && (
+                  <p className="text-[11px] text-ink-muted mt-0.5 inline-flex items-center gap-1 truncate max-w-full">
+                    {user.emailVerified ? (
+                      <MailCheck
+                        className="w-3.5 h-3.5 text-emerald-ok shrink-0"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Mail className="w-3.5 h-3.5 text-amber-hint shrink-0" aria-hidden="true" />
+                    )}
+                    <span className="truncate">{user.email}</span>
+                  </p>
+                )}
               </div>
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-ok shrink-0">
                 <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                 <span>Angemeldet</span>
               </span>
             </div>
+
+            {user.email && !user.emailVerified && (
+              <div className="rounded-xl border border-amber-200 bg-amber-soft px-4 py-3 text-xs text-amber-hint space-y-2.5">
+                <p className="leading-relaxed">
+                  <strong className="font-semibold">E-Mail noch nicht bestätigt:</strong> Öffne den
+                  Bestätigungslink in deinem Postfach (
+                  <span className="font-mono">{user.email}</span>, ggf. Spam-Ordner prüfen).
+                  {isPendingOwnerAdmin &&
+                    ' Sobald deine E-Mail bestätigt ist, werden deine Admin-Rechte automatisch freigeschaltet.'}
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={verifyBusy !== null}
+                    onClick={() => void handleCheckVerification()}
+                    className="h-8 px-3 rounded-lg bg-ink text-white hover:bg-ink/90 disabled:opacity-60 text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <RefreshCw
+                      className={`w-3 h-3 ${verifyBusy === 'check' ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {verifyBusy === 'check' ? 'Prüft …' : 'Ich habe bestätigt'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={verifyBusy !== null}
+                    onClick={() => void handleResendVerification()}
+                    className="h-8 px-3 rounded-lg border border-amber-300 bg-white/80 hover:bg-white disabled:opacity-60 text-[11px] font-semibold text-amber-hint transition-colors"
+                  >
+                    {verifyBusy === 'resend' ? 'Sendet …' : 'Link erneut senden'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-3 gap-2.5 text-center">
               <div className="bg-canvas border border-border rounded-xl p-3">
@@ -833,7 +1138,10 @@ export function AuthModal({
             <form onSubmit={handleProfileSave} className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="profileDisplay" className="block text-xs font-medium text-ink-muted mb-1">
+                  <label
+                    htmlFor="profileDisplay"
+                    className="block text-xs font-medium text-ink-muted mb-1"
+                  >
                     Anzeigename
                   </label>
                   <input
@@ -847,7 +1155,10 @@ export function AuthModal({
                 </div>
 
                 <div>
-                  <label htmlFor="profileGoal" className="block text-xs font-medium text-ink-muted mb-1">
+                  <label
+                    htmlFor="profileGoal"
+                    className="block text-xs font-medium text-ink-muted mb-1"
+                  >
                     Wochenziel (Einheiten)
                   </label>
                   <input
@@ -896,62 +1207,71 @@ export function AuthModal({
                 </button>
 
                 {passwordSectionOpen && (
-                <form
-                  onSubmit={handleChangePasswordSubmit}
-                  className="space-y-2.5 bg-canvas border border-border rounded-xl p-3.5"
-                >
-                  <div>
-                    <label htmlFor="curPw" className="block text-[11px] font-medium text-ink-muted mb-1">
-                      Aktuelles Passwort
-                    </label>
-                    <input
-                      id="curPw"
-                      type="password"
-                      autoComplete="current-password"
-                      value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)}
-                      className="w-full h-9 rounded-lg border border-border bg-white px-3 text-xs text-ink focus:outline-none focus:border-accent"
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <form
+                    onSubmit={handleChangePasswordSubmit}
+                    className="space-y-2.5 bg-canvas border border-border rounded-xl p-3.5"
+                  >
                     <div>
-                      <label htmlFor="newPw" className="block text-[11px] font-medium text-ink-muted mb-1">
-                        Neues Passwort
+                      <label
+                        htmlFor="curPw"
+                        className="block text-[11px] font-medium text-ink-muted mb-1"
+                      >
+                        Aktuelles Passwort
                       </label>
                       <input
-                        id="newPw"
+                        id="curPw"
                         type="password"
-                        autoComplete="new-password"
-                        value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
-                        placeholder="Mind. 8 Zeichen"
+                        autoComplete="current-password"
+                        value={currentPassword}
+                        onChange={(e) => setCurrentPassword(e.target.value)}
                         className="w-full h-9 rounded-lg border border-border bg-white px-3 text-xs text-ink focus:outline-none focus:border-accent"
                       />
                     </div>
-                    <div>
-                      <label htmlFor="newPwConfirm" className="block text-[11px] font-medium text-ink-muted mb-1">
-                        Wiederholen
-                      </label>
-                      <input
-                        id="newPwConfirm"
-                        type="password"
-                        autoComplete="new-password"
-                        value={newPasswordConfirm}
-                        onChange={(e) => setNewPasswordConfirm(e.target.value)}
-                        className="w-full h-9 rounded-lg border border-border bg-white px-3 text-xs text-ink focus:outline-none focus:border-accent"
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label
+                          htmlFor="newPw"
+                          className="block text-[11px] font-medium text-ink-muted mb-1"
+                        >
+                          Neues Passwort
+                        </label>
+                        <input
+                          id="newPw"
+                          type="password"
+                          autoComplete="new-password"
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          placeholder="Mind. 8 Zeichen"
+                          className="w-full h-9 rounded-lg border border-border bg-white px-3 text-xs text-ink focus:outline-none focus:border-accent"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="newPwConfirm"
+                          className="block text-[11px] font-medium text-ink-muted mb-1"
+                        >
+                          Wiederholen
+                        </label>
+                        <input
+                          id="newPwConfirm"
+                          type="password"
+                          autoComplete="new-password"
+                          value={newPasswordConfirm}
+                          onChange={(e) => setNewPasswordConfirm(e.target.value)}
+                          className="w-full h-9 rounded-lg border border-border bg-white px-3 text-xs text-ink focus:outline-none focus:border-accent"
+                        />
+                      </div>
                     </div>
-                  </div>
-                  <div className="flex justify-end pt-1">
-                    <button
-                      type="submit"
-                      disabled={submitting}
-                      className="h-9 px-3.5 rounded-lg bg-accent text-white hover:bg-accent-hover disabled:opacity-60 text-xs font-semibold transition-colors"
-                    >
-                      Passwort aktualisieren
-                    </button>
-                  </div>
-                </form>
+                    <div className="flex justify-end pt-1">
+                      <button
+                        type="submit"
+                        disabled={submitting}
+                        className="h-9 px-3.5 rounded-lg bg-accent text-white hover:bg-accent-hover disabled:opacity-60 text-xs font-semibold transition-colors"
+                      >
+                        Passwort aktualisieren
+                      </button>
+                    </div>
+                  </form>
                 )}
               </div>
             )}

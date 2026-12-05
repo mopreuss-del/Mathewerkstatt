@@ -35,19 +35,19 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
-    function isSyntheticPasswordUser() {
+    function isEmailPasswordUser() {
       return isSignedIn()
         && request.auth.token.firebase.sign_in_provider == 'password'
         && request.auth.token.email is string
-        && request.auth.token.email.size() >= 34
-        && request.auth.token.email.size() <= 55
-        && request.auth.token.email.matches('^[a-z0-9_.\\-]{3,24}@konto\\.mathewerkstatt\\.invalid$');
+        && request.auth.token.email.size() >= 5
+        && request.auth.token.email.size() <= 254;
     }
 
     function isCloudUser() {
-      return isVerifiedUser() || isSyntheticPasswordUser();
+      return isVerifiedUser() || isEmailPasswordUser();
     }
 
+    // Strictly requires email_verified == true to prevent email spoofing attacks
     function isBootstrappedAdmin() {
       return isVerifiedUser() && request.auth.token.email == 'mopreuss@outlook.de';
     }
@@ -257,7 +257,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
-          // Tier 1: Existing Admin or verified Bootstrapped Admin
+          // Tier 1: Verified Bootstrapped Admin or existing Admin creating accounts
           (
             (incoming().usernameLower != 'admin' || incoming().role == 'admin')
             && (incoming().displayNameLower != 'admin' || incoming().usernameLower == 'admin')
@@ -276,11 +276,7 @@ service cloud.firestore {
             && incoming().displayNameClaimId != adminNameClaimHash()
             && (
               (incoming().authProvider == 'google' && isVerifiedUser())
-              || (
-                incoming().authProvider == 'password'
-                && isSyntheticPasswordUser()
-                && request.auth.token.email == incoming().usernameLower + '@konto.mathewerkstatt.invalid'
-              )
+              || (incoming().authProvider == 'password' && isEmailPasswordUser())
             )
             && isRegistrationOpen()
             && hasValidAtomicClaim(incoming().usernameClaimId, userId)

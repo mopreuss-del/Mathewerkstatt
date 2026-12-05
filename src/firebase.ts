@@ -3,6 +3,26 @@ import {GoogleAuthProvider, getAuth} from 'firebase/auth';
 import {doc, getDocFromServer, getFirestore} from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
+export const isFirebaseConfigured = Boolean(
+  firebaseConfig &&
+    firebaseConfig.apiKey &&
+    firebaseConfig.projectId &&
+    firebaseConfig.appId,
+);
+
+export const firebaseProjectId = firebaseConfig.projectId;
+export const firebaseClientConfig = firebaseConfig;
+
+export const app = initializeApp(firebaseConfig);
+export const db = firebaseConfig.firestoreDatabaseId
+  ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
+  : getFirestore(app);
+export const auth = getAuth(app);
+auth.languageCode = 'de';
+
+export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({prompt: 'select_account'});
+
 export enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',
@@ -17,34 +37,40 @@ export interface FirestoreErrorInfo {
   operationType: OperationType;
   path: string | null;
   authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
+    userId: string | undefined;
+    email: string | null | undefined;
+    emailVerified: boolean | undefined;
+    isAnonymous: boolean | undefined;
+    tenantId: string | null | undefined;
+    providerInfo: {
+      providerId: string;
+      displayName: string | null;
+      email: string | null;
+      photoUrl: string | null;
     }[];
   };
 }
 
-export const isFirebaseConfigured = Boolean(
-  firebaseConfig &&
-    firebaseConfig.projectId &&
-    firebaseConfig.projectId !== 'remixed-project-id' &&
-    firebaseConfig.apiKey &&
-    firebaseConfig.firestoreDatabaseId,
-);
+export function isQuotaExceededError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = 'code' in error ? String((error as {code?: unknown}).code || '') : '';
+  const msg = 'message' in error ? String((error as {message?: unknown}).message || '') : '';
+  return (
+    code.includes('resource-exhausted') ||
+    msg.toLowerCase().includes('resource-exhausted') ||
+    msg.toLowerCase().includes('quota exceeded')
+  );
+}
 
-export const firebaseProjectConfig = firebaseConfig;
-
-const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
-
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({prompt: 'select_account'});
+export function isPermissionDeniedError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = 'code' in error ? String((error as {code?: unknown}).code || '') : '';
+  const msg = 'message' in error ? String((error as {message?: unknown}).message || '') : '';
+  return (
+    code.includes('permission-denied') ||
+    msg.toLowerCase().includes('missing or insufficient permissions')
+  );
+}
 
 export function handleFirestoreError(
   error: unknown,
@@ -60,9 +86,11 @@ export function handleFirestoreError(
       isAnonymous: auth.currentUser?.isAnonymous,
       tenantId: auth.currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        auth.currentUser?.providerData.map((provider) => ({
           providerId: provider.providerId,
+          displayName: provider.displayName,
           email: provider.email,
+          photoUrl: provider.photoURL,
         })) || [],
     },
     operationType,
@@ -72,29 +100,17 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-export function isQuotaExceededError(error: unknown): boolean {
-  const msg = error instanceof Error ? error.message : String(error ?? '');
-  return (
-    msg.includes('Quota exceeded') ||
-    msg.includes('resource-exhausted') ||
-    msg.includes('RESOURCE_EXHAUSTED')
-  );
-}
-
-export function isPermissionDeniedError(error: unknown): boolean {
-  const msg = error instanceof Error ? error.message : String(error ?? '');
-  return msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions');
-}
-
-async function testConnection(): Promise<void> {
-  if (!isFirebaseConfigured) return;
+async function testConnection() {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
       console.error('Please check your Firebase configuration.');
     }
+    // Skip logging for other errors, as this is simply a connection test.
   }
 }
 
-void testConnection();
+if (isFirebaseConfigured && typeof window !== 'undefined') {
+  void testConnection();
+}

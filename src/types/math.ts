@@ -110,6 +110,8 @@ export interface UserProfile {
   displayName: string;
   role: UserRole;
   authProvider?: 'google' | 'password';
+  email?: string | null;
+  emailVerified?: boolean;
   createdAt: string;
   progress: LearningProgress;
 }

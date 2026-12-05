@@ -10,6 +10,7 @@ import {
   ExternalLink,
   FileText,
   KeyRound,
+  Mail,
   Megaphone,
   RefreshCw,
   RotateCcw,
@@ -28,6 +29,7 @@ import {useAuth} from '../context/AuthContext';
 import {
   FIREBASE_CONSOLE_AUTH_PROVIDERS_URL,
   FIREBASE_CONSOLE_USERS_URL,
+  isValidEmailFormat,
 } from '../utils/cloudAccounts';
 import type {
   AdminAuditEntry,
@@ -97,6 +99,7 @@ export function AdminPanelView({
     adminCreateUser,
     adminUpdateUser,
     adminDeleteUser,
+    sendPasswordReset,
     updatePlatformSettings,
     adminGetAuditLog,
     adminClearAuditLog,
@@ -115,6 +118,7 @@ export function AdminPanelView({
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
   const [sortBy, setSortBy] = useState<SortKey>('username');
   const [createOpen, setCreateOpen] = useState(false);
+  const [newEmail, setNewEmail] = useState('');
   const [newUsername, setNewUsername] = useState('');
   const [newDisplayName, setNewDisplayName] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -126,6 +130,8 @@ export function AdminPanelView({
   const [editDisplayName, setEditDisplayName] = useState('');
   const [editWeeklyGoal, setEditWeeklyGoal] = useState(5);
   const [editBusy, setEditBusy] = useState(false);
+  const [resetEmailInput, setResetEmailInput] = useState('');
+  const [resetEmailBusy, setResetEmailBusy] = useState(false);
   const [confirmResetProgressId, setConfirmResetProgressId] = useState<string | null>(null);
   const [confirmDeleteUserId, setConfirmDeleteUserId] = useState<string | null>(null);
 
@@ -191,6 +197,7 @@ export function AdminPanelView({
     if (selectedUser) {
       setEditDisplayName(selectedUser.displayName);
       setEditWeeklyGoal(selectedUser.weeklyGoal);
+      setResetEmailInput('');
       setConfirmResetProgressId(null);
       setConfirmDeleteUserId(null);
     }
@@ -367,7 +374,12 @@ export function AdminPanelView({
     e.preventDefault();
     setPanelError(null);
     setPanelErrorCode(null);
+    const cleanEmail = newEmail.trim().toLowerCase();
     const cleanUser = newUsername.trim();
+    if (cleanEmail && !isValidEmailFormat(cleanEmail)) {
+      setPanelError('Bitte gib eine gültige E-Mail-Adresse ein oder lasse das Feld leer.');
+      return;
+    }
     if (!/^[a-zA-Z0-9_.-]{3,24}$/.test(cleanUser)) {
       setPanelError('Benutzername: 3–24 Zeichen (Buchstaben, Zahlen, _, ., -).');
       return;
@@ -378,6 +390,7 @@ export function AdminPanelView({
     }
     setCreateBusy(true);
     const res = await adminCreateUser({
+      email: cleanEmail || undefined,
       username: cleanUser,
       password: newPassword,
       displayName: newDisplayName.trim() || cleanUser,
@@ -390,13 +403,39 @@ export function AdminPanelView({
       return;
     }
     setAccounts((prev) => [...prev, res.account]);
+    setNewEmail('');
     setNewUsername('');
     setNewDisplayName('');
     setNewPassword('');
     setNewRole('schueler');
     setCreateOpen(false);
     void loadAudit();
-    onNotify(`Konto @${res.account.username} angelegt.`);
+    onNotify(
+      res.verificationSent
+        ? `Konto @${res.account.username} angelegt und Bestätigungslink gesendet.`
+        : `Konto @${res.account.username} angelegt.`,
+    );
+  };
+
+  const handleSendResetEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPanelError(null);
+    setPanelErrorCode(null);
+    const cleanEmail = resetEmailInput.trim().toLowerCase();
+    if (!isValidEmailFormat(cleanEmail)) {
+      setPanelError('Bitte gib eine gültige E-Mail-Adresse für den Reset-Link ein.');
+      return;
+    }
+    setResetEmailBusy(true);
+    const res = await sendPasswordReset(cleanEmail);
+    setResetEmailBusy(false);
+    if (!res.ok) {
+      setPanelError(res.error);
+      setPanelErrorCode(res.code ?? null);
+      return;
+    }
+    setResetEmailInput('');
+    onNotify(`Passwort-Reset-Link an ${cleanEmail} gesendet.`);
   };
 
   const handleSaveSelectedProfile = async (e: React.FormEvent) => {
@@ -787,7 +826,7 @@ export function AdminPanelView({
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                   <div>
                     <label
                       htmlFor="adminNewUsername"
@@ -818,6 +857,22 @@ export function AdminPanelView({
                       value={newDisplayName}
                       onChange={(e) => setNewDisplayName(e.target.value)}
                       placeholder="z. B. Frau Weber"
+                      className="w-full h-10 rounded-lg border border-border bg-white px-3 text-xs text-ink focus:outline-none focus:border-accent"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="adminNewEmail"
+                      className="block text-[11px] font-medium text-ink-muted mb-1"
+                    >
+                      E-Mail (optional)
+                    </label>
+                    <input
+                      id="adminNewEmail"
+                      type="email"
+                      value={newEmail}
+                      onChange={(e) => setNewEmail(e.target.value)}
+                      placeholder="optional"
                       className="w-full h-10 rounded-lg border border-border bg-white px-3 text-xs text-ink focus:outline-none focus:border-accent"
                     />
                   </div>
@@ -859,7 +914,8 @@ export function AdminPanelView({
 
                 <div className="flex items-center justify-between gap-3 pt-1">
                   <span className="text-[11px] text-ink-subtle">
-                    Jeder Benutzer- und Anzeigename darf nur einmal vorkommen.
+                    Ohne E-Mail erfolgt die Anmeldung per Benutzername & Passwort, mit E-Mail über
+                    die E-Mail-Adresse.
                   </span>
                   <button
                     type="submit"
@@ -1056,15 +1112,18 @@ export function AdminPanelView({
                     </button>
                   </form>
 
-                  <div className="pt-4 border-t border-border space-y-1.5">
+                  <form
+                    onSubmit={handleSendResetEmail}
+                    className="pt-4 border-t border-border space-y-2.5"
+                  >
                     <h4 className="font-display font-bold text-sm text-ink inline-flex items-center gap-1.5">
                       <KeyRound className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
-                      <span>Passwort-Verwaltung (Cloud)</span>
+                      <span>Passwort-Reset-E-Mail senden</span>
                     </h4>
                     <p className="text-xs text-ink-muted leading-relaxed">
-                      Aus Sicherheitsgründen werden Cloud-Passwörter direkt von Firebase geschützt.
-                      Lernende können ihr eigenes Passwort im Profil ändern; als Projektinhaber
-                      verwaltest du Anmeldedaten bei Bedarf in der{' '}
+                      Aus Datenschutzgründen werden E-Mail-Adressen nur in Firebase Authentication
+                      gespeichert. Gib die Adresse ein, um einen Reset-Link zu schicken, oder öffne
+                      die{' '}
                       <a
                         href={FIREBASE_CONSOLE_USERS_URL}
                         target="_blank"
@@ -1076,7 +1135,30 @@ export function AdminPanelView({
                       </a>
                       .
                     </p>
-                  </div>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <div className="relative flex-1">
+                        <Mail
+                          className="w-3.5 h-3.5 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2"
+                          aria-hidden="true"
+                        />
+                        <input
+                          type="email"
+                          value={resetEmailInput}
+                          onChange={(e) => setResetEmailInput(e.target.value)}
+                          placeholder="E-Mail-Adresse des Kontos …"
+                          aria-label="E-Mail-Adresse für Passwort-Reset"
+                          className="w-full h-9 rounded-xl border border-border bg-canvas pl-8 pr-3 text-xs text-ink focus:outline-none focus:border-accent focus:bg-white"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={resetEmailBusy}
+                        className="h-9 px-3.5 rounded-xl border border-border bg-white hover:bg-surface-muted disabled:opacity-60 text-xs font-semibold text-ink whitespace-nowrap"
+                      >
+                        {resetEmailBusy ? 'Sendet …' : 'Reset-Link senden'}
+                      </button>
+                    </div>
+                  </form>
 
                   {/* Danger actions with inline confirmation */}
                   <div className="pt-4 border-t border-border flex flex-wrap items-center gap-2.5">

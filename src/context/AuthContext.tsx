@@ -25,11 +25,14 @@ import {
   ensureGoogleCloudProfile,
   loadCloudPlatformSettings,
   loadCloudUserProfile,
+  loginWithEmailCloud,
   loginWithGoogleCloud,
-  loginWithPasswordCloud,
   logoutCloud,
-  registerWithPasswordCloud,
+  refreshCloudVerification,
+  registerWithEmailCloud,
+  resendCloudVerificationEmail,
   saveCloudProgress,
+  sendCloudPasswordReset,
   updateCloudOwnProfile,
 } from '../utils/cloudAccounts';
 import type {CloudAuthResult} from '../utils/cloudAccounts';
@@ -139,12 +142,18 @@ interface AuthContextValue {
   platformSettings: PlatformSettings;
   loginWithGoogle: (keepGuestProgress?: boolean) => Promise<CloudAuthResult<{created: boolean}>>;
   register: (payload: {
+    email?: string;
     username: string;
     password: string;
     displayName?: string;
     keepGuestProgress?: boolean;
-  }) => Promise<CloudAuthResult>;
-  login: (payload: {username: string; password: string}) => Promise<CloudAuthResult>;
+  }) => Promise<CloudAuthResult<{verificationSent: boolean; hasRealEmail: boolean}>>;
+  login: (payload: {identifier: string; password: string}) => Promise<CloudAuthResult>;
+  sendPasswordReset: (email: string) => Promise<CloudAuthResult>;
+  resendVerificationEmail: () => Promise<CloudAuthResult>;
+  refreshVerification: () => Promise<
+    CloudAuthResult<{verified: boolean; upgradedToAdmin: boolean}>
+  >;
   logout: () => Promise<void>;
   updateProfile: (payload: {
     displayName?: string;
@@ -161,11 +170,12 @@ interface AuthContextValue {
   ) => Promise<CloudAuthResult<{account: AccountSummary}>>;
   adminListUsers: () => Promise<CloudAuthResult<{users: AdminUserDetail[]}>>;
   adminCreateUser: (payload: {
+    email?: string;
     username: string;
     password: string;
     displayName?: string;
     role: UserRole;
-  }) => Promise<CloudAuthResult<{account: AdminUserDetail}>>;
+  }) => Promise<CloudAuthResult<{account: AdminUserDetail; verificationSent: boolean}>>;
   adminUpdateUser: (
     targetUserId: string,
     payload: {
@@ -175,7 +185,6 @@ interface AuthContextValue {
       resetProgress?: boolean;
     },
   ) => Promise<CloudAuthResult<{account: AdminUserDetail}>>;
-  adminResetUserPassword: (targetUserId: string, newPassword: string) => Promise<CloudAuthResult>;
   adminDeleteUser: (targetUserId: string) => Promise<CloudAuthResult>;
   updatePlatformSettings: (
     nextSettings: Partial<PlatformSettings>,
@@ -347,13 +356,14 @@ export function AuthProvider({children}: {children: ReactNode}) {
   );
 
   const register: AuthContextValue['register'] = useCallback(
-    async ({username, password, displayName, keepGuestProgress}) => {
+    async ({email, username, password, displayName, keepGuestProgress}) => {
       if (!isFirebaseConfigured) {
         return {ok: false, error: 'Die Cloud-Datenbank ist nicht konfiguriert.'};
       }
       authOpInFlightRef.current = true;
       try {
-        const res = await registerWithPasswordCloud({
+        const res = await registerWithEmailCloud({
+          email,
           username,
           password,
           displayName,
@@ -363,7 +373,11 @@ export function AuthProvider({children}: {children: ReactNode}) {
         setFirebaseUser(auth.currentUser);
         setUser(normalizeUserProfile(res.user));
         setAuthReady(true);
-        return {ok: true};
+        return {
+          ok: true,
+          verificationSent: res.verificationSent,
+          hasRealEmail: res.hasRealEmail,
+        };
       } finally {
         authOpInFlightRef.current = false;
       }
@@ -371,13 +385,13 @@ export function AuthProvider({children}: {children: ReactNode}) {
     [guestProgress],
   );
 
-  const login: AuthContextValue['login'] = useCallback(async ({username, password}) => {
+  const login: AuthContextValue['login'] = useCallback(async ({identifier, password}) => {
     if (!isFirebaseConfigured) {
       return {ok: false, error: 'Die Cloud-Datenbank ist nicht konfiguriert.'};
     }
     authOpInFlightRef.current = true;
     try {
-      const res = await loginWithPasswordCloud({username, password});
+      const res = await loginWithEmailCloud({identifier, password});
       if (!res.ok) return res;
       setFirebaseUser(auth.currentUser);
       setUser(normalizeUserProfile(res.user));
@@ -386,6 +400,38 @@ export function AuthProvider({children}: {children: ReactNode}) {
     } finally {
       authOpInFlightRef.current = false;
     }
+  }, []);
+
+  const sendPasswordReset: AuthContextValue['sendPasswordReset'] = useCallback(async (email) => {
+    if (!isFirebaseConfigured) {
+      return {ok: false, error: 'Die Cloud-Datenbank ist nicht konfiguriert.'};
+    }
+    return sendCloudPasswordReset(email);
+  }, []);
+
+  const resendVerificationEmail: AuthContextValue['resendVerificationEmail'] = useCallback(
+    async () => {
+      if (!isFirebaseConfigured) {
+        return {ok: false, error: 'Die Cloud-Datenbank ist nicht konfiguriert.'};
+      }
+      return resendCloudVerificationEmail();
+    },
+    [],
+  );
+
+  const refreshVerification: AuthContextValue['refreshVerification'] = useCallback(async () => {
+    if (!isFirebaseConfigured) {
+      return {ok: false, error: 'Die Cloud-Datenbank ist nicht konfiguriert.'};
+    }
+    const res = await refreshCloudVerification();
+    if (!res.ok) return res;
+    setFirebaseUser(auth.currentUser);
+    setUser(normalizeUserProfile(res.user));
+    return {
+      ok: true,
+      verified: res.verified,
+      upgradedToAdmin: res.upgradedToAdmin,
+    };
   }, []);
 
   const logout = useCallback(async () => {
@@ -495,16 +541,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
     [adminUpdateUser],
   );
 
-  const adminResetUserPassword: AuthContextValue['adminResetUserPassword'] = useCallback(
-    async () => {
-      return {
-        ok: false,
-        error:
-          'Bei Cloud-Konten können fremde Passwörter aus Sicherheitsgründen nicht direkt im Browser überschrieben werden. Passwörter lassen sich vom Nutzer selbst im Profil oder zentral in der Firebase Console verwalten.',
-      };
-    },
-    [],
-  );
+
 
   const adminDeleteUser: AuthContextValue['adminDeleteUser'] = useCallback(
     async (targetUserId) => {
@@ -676,6 +713,9 @@ export function AuthProvider({children}: {children: ReactNode}) {
         loginWithGoogle,
         register,
         login,
+        sendPasswordReset,
+        resendVerificationEmail,
+        refreshVerification,
         logout,
         updateProfile,
         changePassword,
@@ -684,7 +724,6 @@ export function AuthProvider({children}: {children: ReactNode}) {
         adminListUsers,
         adminCreateUser,
         adminUpdateUser,
-        adminResetUserPassword,
         adminDeleteUser,
         updatePlatformSettings,
         adminGetAuditLog,

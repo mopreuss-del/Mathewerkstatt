@@ -1,7 +1,7 @@
 /**
  * Phase 0 Payload-First Security Test Specification for Mathewerkstatt Firestore Rules.
- * Intended to execute against the Firebase Local Emulator Suite (`@firebase/rules-unit-testing`)
- * when Java/Firebase emulator is available. Every "Dirty Dozen" payload must return PERMISSION_DENIED.
+ * Intended to execute against the Firebase Local Emulator Suite (`@firebase/rules-unit-testing`).
+ * Every "Dirty Dozen" payload must return PERMISSION_DENIED.
  */
 
 export interface SecurityTestCase {
@@ -14,7 +14,6 @@ export interface SecurityTestCase {
     email?: string;
     email_verified?: boolean;
     provider?: 'google.com' | 'password';
-    isAdminDoc?: boolean;
   };
   payload?: Record<string, unknown>;
   expected: 'ALLOW' | 'PERMISSION_DENIED';
@@ -26,10 +25,10 @@ export const ADMIN_NAME_CLAIM_ID =
 export const DIRTY_DOZEN_TESTS: SecurityTestCase[] = [
   {
     id: 1,
-    name: 'Self-assigned admin role on registration',
+    name: 'Self-assigned admin role on email/password registration',
     collectionPath: '/users/student_a',
     operation: 'create',
-    actor: {uid: 'student_a', email: 'a@example.com', email_verified: true, provider: 'google.com'},
+    actor: {uid: 'student_a', email: 'a@example.com', email_verified: false, provider: 'password'},
     payload: {uid: 'student_a', role: 'admin', username: 'student_a', usernameLower: 'student_a'},
     expected: 'PERMISSION_DENIED',
   },
@@ -38,7 +37,7 @@ export const DIRTY_DOZEN_TESTS: SecurityTestCase[] = [
     name: 'Student attempting to promote own role to lehrer',
     collectionPath: '/users/student_a',
     operation: 'update',
-    actor: {uid: 'student_a', email: 'a@example.com', email_verified: true, provider: 'google.com'},
+    actor: {uid: 'student_a', email: 'a@example.com', email_verified: true, provider: 'password'},
     payload: {role: 'lehrer'},
     expected: 'PERMISSION_DENIED',
   },
@@ -47,7 +46,7 @@ export const DIRTY_DOZEN_TESTS: SecurityTestCase[] = [
     name: 'Shadow update injecting unknown ghost field',
     collectionPath: '/users/student_a',
     operation: 'update',
-    actor: {uid: 'student_a', email: 'a@example.com', email_verified: true, provider: 'google.com'},
+    actor: {uid: 'student_a', email: 'a@example.com', email_verified: true, provider: 'password'},
     payload: {isVerified: true},
     expected: 'PERMISSION_DENIED',
   },
@@ -69,7 +68,7 @@ export const DIRTY_DOZEN_TESTS: SecurityTestCase[] = [
     name: 'Cross-user profile read by non-admin',
     collectionPath: '/users/student_b',
     operation: 'get',
-    actor: {uid: 'student_a', email: 'a@example.com', email_verified: true, provider: 'google.com'},
+    actor: {uid: 'student_a', email: 'a@example.com', email_verified: true, provider: 'password'},
     expected: 'PERMISSION_DENIED',
   },
   {
@@ -77,24 +76,24 @@ export const DIRTY_DOZEN_TESTS: SecurityTestCase[] = [
     name: 'Collection list scraping on /users by student',
     collectionPath: '/users',
     operation: 'list',
-    actor: {uid: 'student_a', email: 'a@example.com', email_verified: true, provider: 'google.com'},
+    actor: {uid: 'student_a', email: 'a@example.com', email_verified: true, provider: 'password'},
     expected: 'PERMISSION_DENIED',
   },
   {
     id: 7,
-    name: 'Creating user profile without atomic /nameClaims batch write',
-    collectionPath: '/users/student_c',
+    name: 'Name-squatting by creating unreferenced /nameClaims doc',
+    collectionPath: '/nameClaims/n_0000000000000000000000000000000000000000000000000000000000000000',
     operation: 'create',
-    actor: {uid: 'student_c', email: 'c@example.com', email_verified: true, provider: 'google.com'},
-    payload: {uid: 'student_c', role: 'schueler', username: 'student_c'},
+    actor: {uid: 'student_a', email: 'a@example.com', email_verified: true, provider: 'password'},
+    payload: {ownerId: 'student_a', kind: 'display'},
     expected: 'PERMISSION_DENIED',
   },
   {
     id: 8,
-    name: 'Non-admin reserving the protected "admin" name hash',
+    name: 'Non-admin reserving protected "admin" name hash',
     collectionPath: `/nameClaims/${ADMIN_NAME_CLAIM_ID}`,
     operation: 'create',
-    actor: {uid: 'student_a', email: 'a@example.com', email_verified: true, provider: 'google.com'},
+    actor: {uid: 'student_a', email: 'a@example.com', email_verified: true, provider: 'password'},
     payload: {ownerId: 'student_a', kind: 'username'},
     expected: 'PERMISSION_DENIED',
   },
@@ -103,7 +102,7 @@ export const DIRTY_DOZEN_TESTS: SecurityTestCase[] = [
     name: 'Student injecting self into /admins RBAC registry',
     collectionPath: '/admins/student_a',
     operation: 'create',
-    actor: {uid: 'student_a', email: 'a@example.com', email_verified: true, provider: 'google.com'},
+    actor: {uid: 'student_a', email: 'a@example.com', email_verified: true, provider: 'password'},
     payload: {uid: 'student_a', grantedBy: 'student_a'},
     expected: 'PERMISSION_DENIED',
   },
@@ -112,7 +111,7 @@ export const DIRTY_DOZEN_TESTS: SecurityTestCase[] = [
     name: 'Student modifying global /settings/platform',
     collectionPath: '/settings/platform',
     operation: 'update',
-    actor: {uid: 'student_a', email: 'a@example.com', email_verified: true, provider: 'google.com'},
+    actor: {uid: 'student_a', email: 'a@example.com', email_verified: true, provider: 'password'},
     payload: {allowRegistration: false},
     expected: 'PERMISSION_DENIED',
   },
@@ -121,7 +120,7 @@ export const DIRTY_DOZEN_TESTS: SecurityTestCase[] = [
     name: 'Client-forged backdated timestamp on profile update',
     collectionPath: '/users/student_a',
     operation: 'update',
-    actor: {uid: 'student_a', email: 'a@example.com', email_verified: true, provider: 'google.com'},
+    actor: {uid: 'student_a', email: 'a@example.com', email_verified: true, provider: 'password'},
     payload: {updatedAt: '2020-01-01T00:00:00.000Z'},
     expected: 'PERMISSION_DENIED',
   },
@@ -130,7 +129,7 @@ export const DIRTY_DOZEN_TESTS: SecurityTestCase[] = [
     name: 'Value poisoning exceeding max points / bookmarks bounds',
     collectionPath: '/users/student_a',
     operation: 'update',
-    actor: {uid: 'student_a', email: 'a@example.com', email_verified: true, provider: 'google.com'},
+    actor: {uid: 'student_a', email: 'a@example.com', email_verified: true, provider: 'password'},
     payload: {progress: {points: 999999999, solved: -5}},
     expected: 'PERMISSION_DENIED',
   },
