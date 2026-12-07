@@ -1,9 +1,10 @@
 import type {MathQuestion, MathVisualSpec, TaskDifficulty, TopicCategory} from '../types/math';
-import {createRng} from '../utils/taskEngine';
+import {createRandomSeed, createRng} from '../utils/taskEngine';
 import {generateKoerperRound} from './generators/koerperTasks';
 import {generateFlaecheRound} from './generators/flaecheTasks';
 import {generateBruchRound} from './generators/bruchTasks';
 import {generateGleichungRound} from './generators/gleichungTasks';
+import {generateGeneralRound} from './generators/generalTasks';
 
 export const catalog: TopicCategory[] = [
   {
@@ -2329,10 +2330,49 @@ export interface GetQuestionsOptions {
   count?: number;
 }
 
-const RICH_CATEGORIES = new Set(['Körper', 'Fläche', 'Bruch', 'Gleichung']);
+const CORE_RICH_CATEGORIES = new Set(['Körper', 'Fläche', 'Bruch', 'Gleichung']);
+const NON_EXERCISE_CATEGORIES = new Set(['Formelsammlung', 'Rechner']);
 
 export function isRichCategory(category: string): boolean {
-  return RICH_CATEGORIES.has(category);
+  return !NON_EXERCISE_CATEGORIES.has(category);
+}
+
+function generateExamMixRound(
+  difficulty: TaskDifficulty,
+  seed: number,
+  count: number,
+): MathQuestion[] {
+  const eligible = catalog.filter(
+    (c) => !NON_EXERCISE_CATEGORIES.has(c.name) && c.name !== 'Prüfungsgrundlagen',
+  );
+  const rng = createRng(`Prüfungsgrundlagen::mix::${difficulty}::${seed}`);
+  const result: MathQuestion[] = [];
+  const seenKeys = new Set<string>();
+  let pool = rng.shuffle(eligible);
+
+  for (let i = 0; i < count; i++) {
+    if (pool.length === 0) {
+      pool = rng.shuffle(eligible);
+    }
+    const cat = pool.pop()!;
+    const sub = rng.pick(cat.items);
+    let picked: MathQuestion | null = null;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const subSeed = ((seed + i * 7919 + attempt * 104729) & 0x7fffffff) || 1;
+      const [candidate] = getQuestions(cat.name, sub, {difficulty, seed: subSeed, count: 1});
+      if (!candidate) continue;
+      const key = `${candidate.expression}::${candidate.story ?? ''}::${candidate.prompt}`;
+      picked = candidate;
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        break;
+      }
+    }
+    if (picked) {
+      result.push(picked);
+    }
+  }
+  return result;
 }
 
 export function getQuestions(
@@ -2343,7 +2383,7 @@ export function getQuestions(
   const difficulty: TaskDifficulty = options?.difficulty ?? 'mittel';
   const seed = options?.seed ?? 0;
 
-  if (RICH_CATEGORIES.has(category)) {
+  if (CORE_RICH_CATEGORIES.has(category)) {
     const count = options?.count ?? Math.max(8, questionCount(category, item));
     const rng = createRng(`${category}::${item}::${difficulty}::${seed}`);
     if (category === 'Körper') return generateKoerperRound(item, difficulty, rng, count);
@@ -2352,9 +2392,51 @@ export function getQuestions(
     if (category === 'Gleichung') return generateGleichungRound(item, difficulty, rng, count);
   }
 
+  // Keep seed === 0 deterministic for legacy saved ClassTest references & grading.
+  if (seed > 0) {
+    const count = options?.count ?? Math.max(8, questionCount(category, item));
+    if (category === 'Prüfungsgrundlagen') {
+      return generateExamMixRound(difficulty, seed, count);
+    }
+    const rng = createRng(`${category}::${item}::${difficulty}::${seed}`);
+    return generateGeneralRound(category, item, difficulty, rng, count);
+  }
+
   const baseCount = options?.count ?? questionCount(category, item);
-  const offset = seed > 0 ? seed * Math.max(7, baseCount) : 0;
   return Array.from({length: baseCount}, (_, index) =>
-    generateTopicQuestion(category, item, index + offset),
+    generateTopicQuestion(category, item, index),
   );
+}
+
+export function questionFingerprint(q: MathQuestion): string {
+  return `${q.expression}::${q.story ?? ''}::${q.prompt}`;
+}
+
+export function getSingleRandomQuestion(
+  category: string,
+  item: string,
+  options?: {
+    difficulty?: TaskDifficulty;
+    excludeKeys?: ReadonlySet<string> | readonly string[];
+  },
+): MathQuestion {
+  const difficulty: TaskDifficulty = options?.difficulty ?? 'mittel';
+  const excluded =
+    options?.excludeKeys instanceof Set
+      ? options.excludeKeys
+      : new Set(options?.excludeKeys ?? []);
+
+  let last: MathQuestion | null = null;
+  let lastSeed = 0;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    lastSeed = createRandomSeed(lastSeed);
+    const batch = getQuestions(category, item, {difficulty, seed: lastSeed, count: 3});
+    for (const candidate of batch) {
+      last = candidate;
+      if (!excluded.has(questionFingerprint(candidate))) {
+        return candidate;
+      }
+    }
+  }
+  return last ?? getQuestions(category, item, {difficulty, seed: createRandomSeed(), count: 1})[0];
 }

@@ -256,7 +256,6 @@ function MathewerkstattShell() {
             onOpenTeacher={() => openView('teacher')}
             onOpenAdmin={() => openView('admin')}
             onSelectTopic={(cat, itm) => handleSelectTopic(cat, itm)}
-            onOpenFormulas={() => setToolModal('formulas')}
             onOpenAuth={() => setAuthModal('login')}
           />
 

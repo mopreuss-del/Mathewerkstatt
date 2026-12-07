@@ -12,21 +12,29 @@ import {
   PenTool,
   RefreshCw,
   RotateCcw,
+  Shuffle,
   Sigma,
   Square,
   Star,
   Users,
   XCircle,
 } from 'lucide-react';
-import {getQuestions, isRichCategory, slug} from '../data/catalog';
-import {checkTypedAnswer, getTopicConcept} from '../utils/taskEngine';
+import {
+  getQuestions,
+  getSingleRandomQuestion,
+  isRichCategory,
+  questionCount,
+  questionFingerprint,
+  slug,
+} from '../data/catalog';
+import {checkTypedAnswer, createRandomSeed, getTopicConcept} from '../utils/taskEngine';
 import {useAuth} from '../context/AuthContext';
 import {MathVisual} from './MathVisual';
 import {ExamModeView} from './ExamModeView';
 import {TeamQuizView} from './TeamQuizView';
 import {ScratchpadPanel, type ScratchpadData} from './ScratchpadPanel';
 import {GlassSegmentedControl} from './GlassSegmentedControl';
-import type {LessonMode, QuestionAnswerState, TaskDifficulty} from '../types/math';
+import type {LessonMode, MathQuestion, QuestionAnswerState, TaskDifficulty} from '../types/math';
 
 interface LessonViewProps {
   category: string;
@@ -81,17 +89,20 @@ export function LessonView({
 
   const [mode, setMode] = useState<LessonMode>(defaultMode);
   const [difficulty, setDifficulty] = useState<TaskDifficulty>('mittel');
-  const [seed, setSeed] = useState<number>(0);
+  const [seed, setSeed] = useState<number>(() => createRandomSeed());
+  const [taskOverrides, setTaskOverrides] = useState<Record<number, MathQuestion>>({});
+  const [slotVersions, setSlotVersions] = useState<Record<number, number>>({});
   const [layoutMode, setLayoutMode] = useState<'focus' | 'list'>('focus');
   const [activeIdx, setActiveIdx] = useState<number>(0);
   const [conceptOpen, setConceptOpen] = useState<boolean>(false);
 
+  const baseQuestions = useMemo(
+    () => getQuestions(category, item, {difficulty, seed, count: ROUND_SIZE}),
+    [category, item, difficulty, seed],
+  );
   const questions = useMemo(
-    () =>
-      rich
-        ? getQuestions(category, item, {difficulty, seed, count: ROUND_SIZE})
-        : getQuestions(category, item, {seed}),
-    [category, item, difficulty, seed, rich],
+    () => baseQuestions.map((q, idx) => taskOverrides[idx] ?? q),
+    [baseQuestions, taskOverrides],
   );
   const total = questions.length;
   const concept = useMemo(() => getTopicConcept(category, item), [category, item]);
@@ -101,6 +112,7 @@ export function LessonView({
   const [scratchOpen, setScratchOpen] = useState<Record<number, boolean>>({});
   const [scratchData, setScratchData] = useState<Record<number, ScratchpadData>>({});
   const inputRefs = useRef<Record<number, HTMLInputElement | null>>({});
+  const isFirstTopicRender = useRef(true);
 
   useEffect(() => {
     setMode(
@@ -114,27 +126,63 @@ export function LessonView({
   }, [category, item, initialMode]);
 
   useEffect(() => {
-    setSeed(0);
+    if (isFirstTopicRender.current) {
+      isFirstTopicRender.current = false;
+      return;
+    }
+    setSeed((prev) => createRandomSeed(prev));
     setDifficulty('mittel');
     setConceptOpen(false);
   }, [category, item]);
 
   useEffect(() => {
-    setAnswers(makeEmptyAnswers(total));
+    setTaskOverrides({});
+    setSlotVersions({});
+    setAnswers(makeEmptyAnswers(baseQuestions.length));
     setInputHints({});
     setScratchOpen({});
     setScratchData({});
     setActiveIdx(0);
-  }, [category, item, difficulty, seed, total]);
+  }, [category, item, difficulty, seed, baseQuestions.length]);
 
   const checkedCount = answers.filter((a) => a.checked).length;
   const correctCount = answers.filter((a) => a.checked && a.correct).length;
   const allChecked = total > 0 && checkedCount === total;
 
+  const handleChangeDifficulty = useCallback((next: TaskDifficulty) => {
+    setDifficulty(next);
+    setSeed((prev) => createRandomSeed(prev));
+  }, []);
+
   const handleNewRound = useCallback(() => {
-    setSeed((prev) => prev + 1);
+    setSeed((prev) => createRandomSeed(prev));
     onNotify('Neue Zufallsaufgaben erstellt.');
   }, [onNotify]);
+
+  const handleShuffleSingleTask = useCallback(
+    (taskIdx: number) => {
+      const excluded = new Set(questions.map(questionFingerprint));
+      const fresh = getSingleRandomQuestion(category, item, {difficulty, excludeKeys: excluded});
+      setTaskOverrides((prev) => ({...prev, [taskIdx]: fresh}));
+      setSlotVersions((prev) => ({...prev, [taskIdx]: (prev[taskIdx] ?? 0) + 1}));
+      setAnswers((prev) =>
+        prev.map((entry, idx) => (idx === taskIdx ? makeEmptyAnswers(1)[0] : entry)),
+      );
+      setInputHints((prev) => {
+        if (!prev[taskIdx]) return prev;
+        const copy = {...prev};
+        delete copy[taskIdx];
+        return copy;
+      });
+      setScratchData((prev) => {
+        if (!prev[taskIdx]) return prev;
+        const copy = {...prev};
+        delete copy[taskIdx];
+        return copy;
+      });
+    },
+    [category, difficulty, item, questions],
+  );
 
   const handleSelectOption = useCallback((taskIdx: number, answerIdx: number) => {
     setAnswers((prev) =>
@@ -270,7 +318,7 @@ export function LessonView({
 
       if (!alreadyRecorded) {
         if (isCorrect) {
-          recordSolvedTask(category, item, taskIdx, total);
+          recordSolvedTask(category, item, taskIdx, Math.max(total, questionCount(category, item)));
         } else {
           recordWrongTask(category, item, taskIdx);
         }
@@ -345,7 +393,7 @@ export function LessonView({
 
     return (
       <article
-        key={`${category}-${item}-${difficulty}-${seed}-${idx}`}
+        key={`${category}-${item}-${difficulty}-${seed}-${idx}-${slotVersions[idx] ?? 0}`}
         data-task-index={idx}
         className="atelier-card rounded-[22px] overflow-hidden"
       >
@@ -646,6 +694,15 @@ export function LessonView({
                   <span className="w-1.5 h-1.5 rounded-full bg-indigo-math" aria-label="Notiz vorhanden" />
                 )}
               </button>
+              <button
+                type="button"
+                onClick={() => handleShuffleSingleTask(idx)}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted hover:text-accent transition-colors py-1 whitespace-nowrap cursor-pointer"
+                title="Diese Aufgabe neu auslosen"
+              >
+                <Shuffle className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Neue Aufgabe</span>
+              </button>
             </div>
 
             <div className="flex items-center gap-2 ml-auto">
@@ -783,7 +840,7 @@ export function LessonView({
         <ExamModeView
           category={category}
           item={item}
-          questions={questions}
+          difficulty={difficulty}
           onNotify={onNotify}
         />
       )}
@@ -803,7 +860,7 @@ export function LessonView({
                   ariaLabel="Schwierigkeitsgrad"
                   size="sm"
                   value={difficulty}
-                  onChange={setDifficulty}
+                  onChange={handleChangeDifficulty}
                   options={DIFFICULTIES.map((d) => ({value: d.id, label: d.label}))}
                 />
               )}

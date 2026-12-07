@@ -2,7 +2,6 @@ import {
   Home,
   Box,
   ChevronRight,
-  BookOpen,
   GraduationCap,
   Shield,
   UserCog,
@@ -31,7 +30,6 @@ interface TopicSidebarProps {
   onOpenTeacher?: () => void;
   onOpenAdmin?: () => void;
   onSelectTopic: (category: string, item: string) => void;
-  onOpenFormulas: () => void;
   onOpenAuth: () => void;
 }
 
@@ -53,7 +51,6 @@ export function TopicSidebar({
   onOpenTeacher,
   onOpenAdmin,
   onSelectTopic,
-  onOpenFormulas,
   onOpenAuth,
 }: TopicSidebarProps) {
   const {isAuthenticated, user, progress} = useAuth();
@@ -195,7 +192,7 @@ export function TopicSidebar({
           <span className="text-[11px] font-mono tabular-nums text-ink-subtle">17</span>
         </div>
 
-        <nav className="flex-1 overflow-y-auto editorial-scroll pr-1 space-y-0.5">
+        <nav className="flex-1 min-h-0 overflow-y-auto editorial-scroll pr-1 space-y-0.5">
           {catalog.map((group) => {
             const matchingItems = group.items.filter(
               (item) =>
@@ -261,29 +258,7 @@ export function TopicSidebar({
           })}
         </nav>
 
-        <div className="mt-3 pt-3 border-t border-border/70 space-y-2">
-          <div className="glass-panel-subtle rounded-2xl p-3">
-            <div className="flex items-center gap-2 text-accent mb-1">
-              <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
-              <strong className="text-xs font-display font-bold text-ink">
-                Mathe-Moment?
-              </strong>
-            </div>
-            <p className="text-[11px] leading-relaxed text-ink-muted mb-2">
-              Schau in die Formelsammlung oder hol dir in jeder Aufgabe einen Tipp.
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                onOpenFormulas();
-                onClose();
-              }}
-              className="text-xs font-semibold text-accent hover:text-accent-hover transition-colors inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
-            >
-              Formeln ansehen <span aria-hidden="true">↗</span>
-            </button>
-          </div>
-
+        <div className="mt-3 pt-3 border-t border-border/70">
           <button
             type="button"
             onClick={() => {

@@ -25,6 +25,23 @@ function hashSeed(input: string): number {
   return h >>> 0;
 }
 
+export function createRandomSeed(exclude?: number): number {
+  let candidate = 0;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const buf = new Uint32Array(1);
+      crypto.getRandomValues(buf);
+      candidate = (buf[0] & 0x7fffffff) || 1;
+    } else {
+      candidate = Math.floor(Math.random() * 0x7ffffffe) + 1;
+    }
+    if (candidate > 0 && candidate !== exclude) {
+      return candidate;
+    }
+  }
+  return ((exclude ?? 0) % 0x7ffffffd) + 2;
+}
+
 export function createRng(seedKey: string): SeededRng {
   let state = hashSeed(seedKey) || 0x9e3779b9;
   const next = () => {
@@ -250,7 +267,17 @@ export function assembleDiverseRound(
     }
   }
 
-  const questions = chosen.map((factory, slot) => factory.build(rng, difficulty, slot));
+  const seenKeys = new Set<string>();
+  const questions = chosen.map((factory, slot) => {
+    let q = factory.build(rng, difficulty, slot);
+    let key = `${q.expression}::${q.story ?? ''}::${q.prompt}`;
+    for (let retry = 0; retry < 6 && seenKeys.has(key); retry++) {
+      q = factory.build(rng, difficulty, slot + (retry + 1) * 13);
+      key = `${q.expression}::${q.story ?? ''}::${q.prompt}`;
+    }
+    seenKeys.add(key);
+    return q;
+  });
 
   // Ensure a real balanced mix of input & choice when eligible questions exist
   const inputEligible = questions

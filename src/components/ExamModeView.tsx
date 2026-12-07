@@ -8,36 +8,37 @@ import {
   RotateCcw,
   XCircle,
 } from 'lucide-react';
+import {getQuestions, questionCount} from '../data/catalog';
+import {createRandomSeed} from '../utils/taskEngine';
 import {useAuth} from '../context/AuthContext';
 import {MathVisual} from './MathVisual';
 import {GlassSegmentedControl} from './GlassSegmentedControl';
-import type {MathQuestion} from '../types/math';
+import type {MathQuestion, TaskDifficulty} from '../types/math';
 
 interface ExamModeViewProps {
   category: string;
   item: string;
-  questions: MathQuestion[];
+  difficulty?: TaskDifficulty;
   onNotify: (message: string) => void;
 }
 
 type ExamStage = 'setup' | 'running' | 'finished';
 
+const COUNT_OPTIONS = [6, 10, 15] as const;
+
 export function ExamModeView({
   category,
   item,
-  questions,
+  difficulty = 'mittel',
   onNotify,
 }: ExamModeViewProps) {
   const {recordSolvedTask, recordWrongTask} = useAuth();
-  const totalAvailable = questions.length;
-  const countOptions = useMemo(
-    () => Array.from(new Set([Math.min(6, totalAvailable), Math.min(10, totalAvailable), totalAvailable])),
-    [totalAvailable],
-  );
+  const countOptions = useMemo(() => [...COUNT_OPTIONS], []);
 
   const [stage, setStage] = useState<ExamStage>('setup');
-  const [questionLimit, setQuestionLimit] = useState<number>(() => Math.min(10, totalAvailable));
+  const [questionLimit, setQuestionLimit] = useState<number>(10);
   const [durationMinutes, setDurationMinutes] = useState<number>(10); // 0 = no limit
+  const [examQuestions, setExamQuestions] = useState<MathQuestion[]>([]);
   const [activeIdx, setActiveIdx] = useState<number>(0);
   const [selectedAnswers, setSelectedAnswers] = useState<(number | null)[]>([]);
   const [secondsLeft, setSecondsLeft] = useState<number>(600);
@@ -50,14 +51,11 @@ export function ExamModeView({
 
   useEffect(() => {
     setStage('setup');
-    setQuestionLimit(Math.min(10, totalAvailable));
+    setExamQuestions([]);
     isFinishedRef.current = false;
-  }, [category, item, totalAvailable]);
+  }, [category, item, difficulty]);
 
-  const examQuestions = useMemo(
-    () => questions.slice(0, questionLimit),
-    [questions, questionLimit],
-  );
+  const topicMax = Math.max(questionLimit, questionCount(category, item));
 
   const finalizeExam = useCallback(
     (currentAnswers: (number | null)[]) => {
@@ -69,14 +67,14 @@ export function ExamModeView({
         const chosen = currentAnswers[idx];
         if (chosen === q.correct) {
           correctCount += 1;
-          recordSolvedTask(category, item, idx, totalAvailable);
+          recordSolvedTask(category, item, idx, topicMax);
         } else {
           recordWrongTask(category, item, idx);
         }
       });
       onNotify(`Prüfung ausgewertet: ${correctCount} von ${examQuestions.length} richtig.`);
     },
-    [category, examQuestions, item, onNotify, recordSolvedTask, recordWrongTask, totalAvailable],
+    [category, examQuestions, item, onNotify, recordSolvedTask, recordWrongTask, topicMax],
   );
 
   useEffect(() => {
@@ -99,9 +97,15 @@ export function ExamModeView({
   }, [stage, durationMinutes, finalizeExam]);
 
   const handleStartExam = () => {
-    const initialAnswers = Array.from({length: examQuestions.length}, () => null);
+    const freshQuestions = getQuestions(category, item, {
+      difficulty,
+      seed: createRandomSeed(),
+      count: questionLimit,
+    });
+    const initialAnswers = Array.from({length: freshQuestions.length}, () => null);
     isFinishedRef.current = false;
     selectedAnswersRef.current = initialAnswers;
+    setExamQuestions(freshQuestions);
     setSelectedAnswers(initialAnswers);
     setActiveIdx(0);
     setSecondsLeft(durationMinutes * 60);
@@ -248,13 +252,20 @@ export function ExamModeView({
           {q.visual && <MathVisual spec={q.visual} examMode autoActivate3D />}
 
           <div>
+            {q.story && (
+              <p className="text-sm text-ink leading-relaxed mb-3 max-w-2xl">{q.story}</p>
+            )}
             <span className="inline-block font-mono text-xl font-semibold text-indigo-math bg-indigo-soft rounded-xl px-4 py-2.5 leading-snug mb-2">
               {q.expression}
             </span>
             <p className="text-sm text-ink-muted">{q.prompt}</p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div
+            className={`grid grid-cols-1 gap-3 ${
+              q.answers.length === 4 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'
+            }`}
+          >
             {q.answers.map((answer, idx) => {
               const isSelected = chosen === idx;
               return (

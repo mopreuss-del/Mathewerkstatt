@@ -5,12 +5,13 @@ import {
   CheckCircle2,
   Lightbulb,
   RotateCcw,
+  Shuffle,
   XCircle,
 } from 'lucide-react';
-import {generateTopicQuestion} from '../data/catalog';
+import {getSingleRandomQuestion, questionFingerprint} from '../data/catalog';
 import {useAuth} from '../context/AuthContext';
 import {MathVisual} from './MathVisual';
-import type {MistakeEntry, QuestionAnswerState} from '../types/math';
+import type {MathQuestion, MistakeEntry, QuestionAnswerState} from '../types/math';
 
 interface MistakeReviewViewProps {
   onBackHome: () => void;
@@ -24,6 +25,30 @@ export function MistakeReviewView({onBackHome, onNotify}: MistakeReviewViewProps
 
   const keyFor = (entry: MistakeEntry) =>
     `${entry.category}::${entry.item}::${entry.questionIndex}`;
+
+  const [questionMap, setQuestionMap] = useState<Record<string, MathQuestion>>(() => {
+    const map: Record<string, MathQuestion> = {};
+    const seen = new Set<string>();
+    for (const entry of snapshot) {
+      const q = getSingleRandomQuestion(entry.category, entry.item, {excludeKeys: seen});
+      seen.add(questionFingerprint(q));
+      map[`${entry.category}::${entry.item}::${entry.questionIndex}`] = q;
+    }
+    return map;
+  });
+
+  const handleShuffle = (entry: MistakeEntry) => {
+    const key = keyFor(entry);
+    const current = questionMap[key];
+    const next = getSingleRandomQuestion(entry.category, entry.item, {
+      excludeKeys: current ? [questionFingerprint(current)] : [],
+    });
+    setQuestionMap((prev) => ({...prev, [key]: next}));
+    setAnswers((prev) => ({
+      ...prev,
+      [key]: {chosen: null, checked: false, hint: false, correct: false},
+    }));
+  };
 
   const handleSelect = (key: string, idx: number) => {
     setAnswers((prev) => {
@@ -123,7 +148,8 @@ export function MistakeReviewView({onBackHome, onNotify}: MistakeReviewViewProps
         <div className="space-y-4">
           {snapshot.map((entry, idx) => {
             const key = keyFor(entry);
-            const question = generateTopicQuestion(entry.category, entry.item, entry.questionIndex);
+            const question =
+              questionMap[key] ?? getSingleRandomQuestion(entry.category, entry.item);
             const state = answers[key] ?? {
               chosen: null,
               checked: false,
@@ -166,13 +192,22 @@ export function MistakeReviewView({onBackHome, onNotify}: MistakeReviewViewProps
                   {question.visual && <MathVisual spec={question.visual} />}
 
                   <div>
+                    {question.story && (
+                      <p className="text-sm text-ink leading-relaxed mb-2.5 max-w-2xl">
+                        {question.story}
+                      </p>
+                    )}
                     <span className="inline-block font-mono text-lg sm:text-xl font-semibold text-indigo-math bg-indigo-soft rounded-xl px-3.5 py-2 leading-snug mb-2">
                       {question.expression}
                     </span>
                     <p className="text-sm text-ink-muted">{question.prompt}</p>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div
+                    className={`grid grid-cols-1 gap-2.5 ${
+                      question.answers.length === 4 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'
+                    }`}
+                  >
                     {question.answers.map((answer, answerIdx) => {
                       const isSelected = state.chosen === answerIdx;
                       const isCorrectOption = state.checked && answerIdx === question.correct;
@@ -240,14 +275,24 @@ export function MistakeReviewView({onBackHome, onNotify}: MistakeReviewViewProps
                   )}
 
                   <div className="pt-3 border-t border-border/70 flex flex-wrap items-center justify-between gap-3">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleHint(key)}
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted hover:text-amber-hint transition-colors py-1.5"
-                    >
-                      <Lightbulb className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
-                      <span>{state.hint ? 'Tipp ausblenden' : 'Tipp ansehen'}</span>
-                    </button>
+                    <div className="flex items-center gap-4">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleHint(key)}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted hover:text-amber-hint transition-colors py-1.5 cursor-pointer"
+                      >
+                        <Lightbulb className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
+                        <span>{state.hint ? 'Tipp ausblenden' : 'Tipp ansehen'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleShuffle(entry)}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted hover:text-accent transition-colors py-1.5 cursor-pointer"
+                      >
+                        <Shuffle className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Neue Aufgabe</span>
+                      </button>
+                    </div>
 
                     <div className="flex items-center gap-2.5 ml-auto">
                       {state.checked && !state.correct && (

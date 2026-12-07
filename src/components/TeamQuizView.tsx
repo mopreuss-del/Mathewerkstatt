@@ -1,6 +1,7 @@
 import {useMemo, useState} from 'react';
 import {ArrowRight, CheckCircle2, Play, RotateCcw, Trophy, Users, XCircle} from 'lucide-react';
-import {catalog, generateTopicQuestion, questionCount} from '../data/catalog';
+import {catalog, getQuestions, getSingleRandomQuestion, questionFingerprint} from '../data/catalog';
+import {createRandomSeed, createRng} from '../utils/taskEngine';
 import {MathVisual} from './MathVisual';
 import {GlassSegmentedControl} from './GlassSegmentedControl';
 import type {MathQuestion} from '../types/math';
@@ -57,24 +58,26 @@ export function TeamQuizView({category, item}: TeamQuizViewProps) {
 
     const generated: {category: string; item: string; question: MathQuestion}[] = [];
     if (poolMode === 'topic' && category !== 'Prüfungsgrundlagen') {
-      const available = questionCount(category, item);
-      for (let i = 0; i < totalTurns; i += 1) {
-        generated.push({
-          category,
-          item,
-          question: generateTopicQuestion(category, item, i % available),
-        });
+      const round = getQuestions(category, item, {
+        seed: createRandomSeed(),
+        count: totalTurns,
+      });
+      for (const question of round) {
+        generated.push({category, item, question});
       }
     } else {
+      const rng = createRng(`teamquiz::${createRandomSeed()}`);
+      const seen = new Set<string>();
+      let catPool = rng.shuffle(buildMixedPool);
       for (let i = 0; i < totalTurns; i += 1) {
-        const cat = buildMixedPool[i % buildMixedPool.length];
-        const sub = cat.items[(i * 3) % cat.items.length];
-        const available = questionCount(cat.name, sub);
-        generated.push({
-          category: cat.name,
-          item: sub,
-          question: generateTopicQuestion(cat.name, sub, i % available),
-        });
+        if (catPool.length === 0) {
+          catPool = rng.shuffle(buildMixedPool);
+        }
+        const cat = catPool.pop()!;
+        const sub = rng.pick(cat.items);
+        const question = getSingleRandomQuestion(cat.name, sub, {excludeKeys: seen});
+        seen.add(questionFingerprint(question));
+        generated.push({category: cat.name, item: sub, question});
       }
     }
 
@@ -276,13 +279,22 @@ export function TeamQuizView({category, item}: TeamQuizViewProps) {
           )}
 
           <div>
+            {current.question.story && (
+              <p className="text-base text-ink leading-relaxed mb-3 max-w-2xl">
+                {current.question.story}
+              </p>
+            )}
             <span className="inline-block font-mono text-2xl sm:text-3xl font-semibold text-indigo-math bg-indigo-soft rounded-xl px-4 py-3 leading-snug mb-3">
               {current.question.expression}
             </span>
             <p className="text-base text-ink-muted">{current.question.prompt}</p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div
+            className={`grid grid-cols-1 gap-3 ${
+              current.question.answers.length === 4 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'
+            }`}
+          >
             {current.question.answers.map((answer, idx) => {
               const isSelected = selectedAnswer === idx;
               const isCorrect = revealed && idx === current.question.correct;
