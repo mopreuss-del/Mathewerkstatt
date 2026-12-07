@@ -468,3 +468,50 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Printable cut-out student login cards */
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  body.printing-login-cards {
+    background: #FFFFFF !important;
+    color: #0F172A !important;
+  }
+
+  body.printing-login-cards > *:not(.print-cards-root) {
+    display: none !important;
+  }
+
+  body.printing-login-cards .print-cards-root {
+    position: static !important;
+    inset: auto !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    background: #FFFFFF !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  body.printing-login-cards .no-print {
+    display: none !important;
+  }
+
+  body.printing-login-cards .print-cards-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10mm !important;
+  }
+
+  body.printing-login-cards .print-login-card {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    background: #FFFFFF !important;
+    border-color: #64748B !important;
+    box-shadow: none !important;
+  }
+}
+

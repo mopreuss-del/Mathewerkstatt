@@ -545,7 +545,10 @@ export function TeacherPanelView({
         index: idx,
         category: ref.category,
         item: ref.item,
-        label: q ? q.expression || q.prompt : `Aufgabe ${idx + 1}`,
+        label: q
+          ? q.expression ||
+            (q.story ? (q.story.length > 72 ? `${q.story.slice(0, 71)}…` : q.story) : q.prompt)
+          : `Aufgabe ${idx + 1}`,
         correct,
         pct,
       };

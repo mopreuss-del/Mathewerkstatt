@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   Send,
+  X,
   XCircle,
 } from 'lucide-react';
 import {getQuestions, questionCount} from '../data/catalog';
@@ -44,6 +45,85 @@ function gradeBadgeClass(grade: number): string {
 }
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+const DRAFT_PREFIX = 'mw_classtest_draft_v1';
+const MAX_DURATION_SECONDS = 14400;
+
+interface ClassTestDraft {
+  answers: number[];
+  currentIdx: number;
+  startedAt: number;
+  endsAt: number | null;
+}
+
+function getDraftKey(testId: string, userId: string): string {
+  return `${DRAFT_PREFIX}:${testId}:${userId}`;
+}
+
+function loadTestDraft(
+  key: string | null,
+  total: number,
+  timeLimitMinutes: number,
+): ClassTestDraft | null {
+  if (!key || total <= 0) return null;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    const record = parsed as Record<string, unknown>;
+
+    if (!Array.isArray(record.answers) || record.answers.length !== total) return null;
+    const answers: number[] = [];
+    for (const val of record.answers) {
+      if (typeof val !== 'number' || !Number.isInteger(val) || val < -1 || val > 10) {
+        return null;
+      }
+      answers.push(val);
+    }
+
+    const rawIdx = typeof record.currentIdx === 'number' && Number.isFinite(record.currentIdx)
+      ? Math.trunc(record.currentIdx)
+      : 0;
+    const currentIdx = Math.min(Math.max(0, rawIdx), total - 1);
+
+    const now = Date.now();
+    const startedAt = record.startedAt;
+    if (typeof startedAt !== 'number' || !Number.isFinite(startedAt) || startedAt <= 0 || startedAt > now + 60_000) {
+      return null;
+    }
+
+    let endsAt: number | null = null;
+    if (timeLimitMinutes > 0) {
+      if (typeof record.endsAt !== 'number' || !Number.isFinite(record.endsAt) || record.endsAt <= 0) {
+        return null;
+      }
+      const maxAllowedEndsAt = startedAt + timeLimitMinutes * 60_000;
+      endsAt = Math.min(record.endsAt, maxAllowedEndsAt);
+    }
+
+    return {answers, currentIdx, startedAt, endsAt};
+  } catch {
+    return null;
+  }
+}
+
+function saveTestDraft(key: string | null, draft: ClassTestDraft): void {
+  if (!key) return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(draft));
+  } catch {
+    // Ignore storage quota / privacy mode failures silently
+  }
+}
+
+function clearTestDraft(key: string | null): void {
+  if (!key) return;
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Ignore storage failures
+  }
+}
 
 export function ClassTestRunner({
   test,
@@ -75,20 +155,97 @@ export function ClassTestRunner({
   }, [test.questions]);
 
   const total = resolvedQuestions.length;
+  const draftKey = user ? getDraftKey(test.id, user.id) : null;
+
+  const initialState = useMemo(() => {
+    const now = Date.now();
+    if (existingSubmission) {
+      return {
+        answers: [...existingSubmission.answers],
+        currentIdx: 0,
+        startedAt: now,
+        endsAt: null as number | null,
+        remainingSeconds: null as number | null,
+        restored: false,
+      };
+    }
+    const restoredDraft = loadTestDraft(draftKey, total, test.timeLimitMinutes);
+    if (restoredDraft) {
+      const hasProgress =
+        restoredDraft.answers.some((a) => a >= 0) || now - restoredDraft.startedAt > 2000;
+      const remaining =
+        restoredDraft.endsAt !== null
+          ? Math.max(0, Math.ceil((restoredDraft.endsAt - now) / 1000))
+          : null;
+      return {
+        answers: restoredDraft.answers,
+        currentIdx: restoredDraft.currentIdx,
+        startedAt: restoredDraft.startedAt,
+        endsAt: restoredDraft.endsAt,
+        remainingSeconds: remaining,
+        restored: hasProgress,
+      };
+    }
+    const endsAt = test.timeLimitMinutes > 0 ? now + test.timeLimitMinutes * 60_000 : null;
+    return {
+      answers: Array<number>(total).fill(-1),
+      currentIdx: 0,
+      startedAt: now,
+      endsAt,
+      remainingSeconds: test.timeLimitMinutes > 0 ? test.timeLimitMinutes * 60 : null,
+      restored: false,
+    };
+    // Intentionally compute initial snapshot per test/user/existingSubmission mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey, total, test.timeLimitMinutes, Boolean(existingSubmission)]);
+
   const [submission, setSubmission] = useState<ClassTestSubmission | null>(existingSubmission);
-  const [answers, setAnswers] = useState<number[]>(() =>
-    existingSubmission ? [...existingSubmission.answers] : Array(total).fill(-1),
-  );
-  const [currentIdx, setCurrentIdx] = useState(0);
+  const [answers, setAnswers] = useState<number[]>(() => initialState.answers);
+  const [currentIdx, setCurrentIdx] = useState<number>(() => initialState.currentIdx);
+  const [restoredNotice, setRestoredNotice] = useState<boolean>(() => initialState.restored);
   const [confirmEarlySubmit, setConfirmEarlySubmit] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const startedAtRef = useRef<number>(Date.now());
+  const startedAtRef = useRef<number>(initialState.startedAt);
+  const endsAtRef = useRef<number | null>(initialState.endsAt);
+  const answersRef = useRef<number[]>(answers);
+  answersRef.current = answers;
   const autoSubmittedRef = useRef(false);
-  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(() =>
-    !existingSubmission && test.timeLimitMinutes > 0 ? test.timeLimitMinutes * 60 : null,
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(
+    () => initialState.remainingSeconds,
   );
+
+  // Sync if existingSubmission is already present (clear any leftover draft)
+  useEffect(() => {
+    if (existingSubmission) {
+      setSubmission(existingSubmission);
+      clearTestDraft(draftKey);
+    }
+  }, [existingSubmission, draftKey]);
+
+  // Persist local draft immediately whenever answers or currentIdx change
+  useEffect(() => {
+    if (submission || !draftKey || total === 0) return;
+    saveTestDraft(draftKey, {
+      answers,
+      currentIdx,
+      startedAt: startedAtRef.current,
+      endsAt: endsAtRef.current,
+    });
+  }, [submission, draftKey, total, answers, currentIdx]);
+
+  // Warn before accidental tab close or reload while test is active
+  useEffect(() => {
+    if (submission) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [submission]);
 
   const answeredCount = useMemo(() => answers.filter((a) => a >= 0).length, [answers]);
 
@@ -107,7 +264,10 @@ export function ClassTestRunner({
         }
       }
 
-      const elapsed = Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000));
+      const elapsed = Math.min(
+        MAX_DURATION_SECONDS,
+        Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000)),
+      );
       const res = await cloudSubmitClassTest({
         test,
         studentUid: user.id,
@@ -124,6 +284,8 @@ export function ClassTestRunner({
         autoSubmittedRef.current = false;
         return;
       }
+
+      clearTestDraft(draftKey);
 
       // Also update personal learning progress for answered questions
       for (let i = 0; i < resolvedQuestions.length; i++) {
@@ -143,6 +305,8 @@ export function ClassTestRunner({
 
       setSubmission(res.submission);
       setConfirmEarlySubmit(false);
+      setConfirmLeave(false);
+      setRestoredNotice(false);
       onSubmitted(res.submission);
       onNotify(
         isTimeout
@@ -157,6 +321,7 @@ export function ClassTestRunner({
       submission,
       resolvedQuestions,
       test,
+      draftKey,
       recordSolvedTask,
       recordWrongTask,
       onSubmitted,
@@ -164,21 +329,34 @@ export function ClassTestRunner({
     ],
   );
 
-  // Countdown timer when timeLimitMinutes > 0
+  // Fixed-deadline countdown timer (survives reload & tab switches without drift)
   useEffect(() => {
-    if (submission || remainingSeconds === null) return;
-    if (remainingSeconds <= 0) {
-      if (!autoSubmittedRef.current) {
+    if (submission || endsAtRef.current === null) return;
+
+    const syncClock = () => {
+      const deadline = endsAtRef.current;
+      if (deadline === null) return;
+      const next = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setRemainingSeconds(next);
+      if (next <= 0 && !autoSubmittedRef.current) {
         autoSubmittedRef.current = true;
-        void doSubmit(answers, true);
+        void doSubmit(answersRef.current, true);
       }
-      return;
-    }
-    const timer = window.setInterval(() => {
-      setRemainingSeconds((prev) => (prev === null ? null : Math.max(0, prev - 1)));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [submission, remainingSeconds, answers, doSubmit]);
+    };
+
+    syncClock();
+    const timer = window.setInterval(syncClock, 1000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncClock();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [submission, doSubmit]);
 
   // === REVIEW MODE (submitted) ===
   if (submission) {
@@ -281,8 +459,13 @@ export function ClassTestRunner({
                     <span className="text-[11px] font-semibold text-ink-subtle uppercase tracking-wider">
                       Aufgabe {idx + 1} · {rq.category} · {rq.item}
                     </span>
+                    {rq.question.story && (
+                      <p className="text-xs sm:text-sm text-ink leading-relaxed bg-canvas border border-border rounded-xl px-3.5 py-2.5 mt-2">
+                        {rq.question.story}
+                      </p>
+                    )}
                     {rq.question.expression && (
-                      <div className="font-mono font-bold text-base sm:text-lg text-ink mt-1">
+                      <div className="font-mono font-bold text-base sm:text-lg text-ink mt-1.5">
                         {rq.question.expression}
                       </div>
                     )}
@@ -342,6 +525,28 @@ export function ClassTestRunner({
                     {rq.question.explain}
                   </p>
                 )}
+
+                {rq.question.steps && rq.question.steps.length > 0 && (
+                  <div className="rounded-xl bg-canvas border border-border px-3.5 py-2.5 space-y-1.5">
+                    <span className="block text-[11px] font-semibold uppercase tracking-wider text-ink-subtle">
+                      Rechenweg
+                    </span>
+                    <ol className="space-y-1">
+                      {rq.question.steps.map((step, sIdx) => (
+                        <li
+                          key={sIdx}
+                          className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs"
+                        >
+                          <span className="font-mono text-[11px] text-ink-subtle tabular-nums">
+                            {sIdx + 1}.
+                          </span>
+                          <span className="text-ink-muted">{step.label}:</span>
+                          <span className="font-mono font-semibold text-ink">{step.math}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
               </article>
             );
           })}
@@ -372,7 +577,13 @@ export function ClassTestRunner({
         <div className="min-w-0">
           <button
             type="button"
-            onClick={onBack}
+            onClick={() => {
+              if (answeredCount > 0) {
+                setConfirmLeave((prev) => !prev);
+              } else {
+                onBack();
+              }
+            }}
             className="text-xs text-ink-subtle hover:text-ink inline-flex items-center gap-1 mb-1"
           >
             <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
@@ -417,6 +628,50 @@ export function ClassTestRunner({
         />
       </div>
 
+      {confirmLeave && (
+        <div
+          role="region"
+          aria-label="Test verlassen bestätigen"
+          className="rounded-xl border border-amber-200 bg-amber-soft px-4 py-3 text-xs text-ink flex flex-wrap items-center justify-between gap-3"
+        >
+          <p className="min-w-0 leading-relaxed">
+            <strong className="font-semibold">Test wirklich verlassen?</strong> Dein Zwischenstand
+            ({answeredCount} von {total} beantwortet) bleibt auf diesem Gerät gespeichert
+            {remainingSeconds !== null ? ', die Zeit läuft allerdings weiter.' : '.'}
+          </p>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onBack}
+              className="h-8 px-3 rounded-lg bg-ink text-white hover:bg-ink/90 text-xs font-semibold whitespace-nowrap"
+            >
+              Zurück zu Klassen
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmLeave(false)}
+              className="h-8 px-3 rounded-lg border border-amber-300/80 bg-white/80 hover:bg-white text-xs font-semibold text-ink whitespace-nowrap"
+            >
+              Weiterarbeiten
+            </button>
+          </div>
+        </div>
+      )}
+
+      {restoredNotice && (
+        <div className="rounded-xl bg-emerald-soft/75 border border-emerald-200 px-4 py-2 text-xs text-emerald-ok flex items-center justify-between gap-2">
+          <span>Zwischenstand automatisch wiederhergestellt</span>
+          <button
+            type="button"
+            onClick={() => setRestoredNotice(false)}
+            aria-label="Hinweis schließen"
+            className="p-0.5 rounded hover:bg-emerald-200/50 text-emerald-ok shrink-0"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       {test.description && (
         <div className="rounded-xl bg-indigo-soft/70 border border-indigo-math/20 px-4 py-2.5 text-xs text-ink">
           <strong className="font-semibold">Hinweis der Lehrkraft:</strong> {test.description}
@@ -446,6 +701,11 @@ export function ClassTestRunner({
           </div>
 
           <div className="space-y-3">
+            {current.question.story && (
+              <p className="text-sm sm:text-base text-ink leading-relaxed bg-canvas border border-border rounded-xl px-4 py-3">
+                {current.question.story}
+              </p>
+            )}
             {current.question.expression && (
               <div className="font-mono font-bold text-2xl sm:text-3xl text-ink tracking-tight">
                 {current.question.expression}
@@ -461,7 +721,11 @@ export function ClassTestRunner({
             )}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <div
+            className={`grid grid-cols-1 gap-3 pt-1 ${
+              current.question.answers.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
+            }`}
+          >
             {current.question.answers.map((ans, optIdx) => {
               const selected = answers[currentIdx] === optIdx;
               return (

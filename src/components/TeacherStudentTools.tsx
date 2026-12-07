@@ -1,4 +1,5 @@
-import {useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {
   Check,
   CheckCircle2,
@@ -7,6 +8,7 @@ import {
   Download,
   KeyRound,
   Plus,
+  Printer,
   RefreshCw,
   Search,
   Send,
@@ -104,8 +106,26 @@ export function CreatedCredentialsBanner({
   onNotify,
 }: CreatedCredentialsBannerProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [showPrintPreview, setShowPrintPreview] = useState(false);
+
+  useEffect(() => {
+    if (!showPrintPreview) return;
+    document.body.classList.add('printing-login-cards');
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowPrintPreview(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.classList.remove('printing-login-cards');
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showPrintPreview]);
 
   if (credentials.length === 0) return null;
+
+  const appUrl = typeof window !== 'undefined' ? window.location.origin : '';
 
   const copySingle = async (item: CreatedStudentCredential) => {
     const text = `Mathewerkstatt-Zugang (${item.className})\nName: ${item.displayName}\nAnmeldung: ${item.loginIdentifier}\nPasswort: ${item.password}`;
@@ -141,7 +161,15 @@ export function CreatedCredentialsBanner({
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowPrintPreview(true)}
+            className="h-8 px-3 rounded-lg glass-control text-xs font-semibold text-ink inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Kärtchen drucken</span>
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -220,6 +248,104 @@ export function CreatedCredentialsBanner({
           </tbody>
         </table>
       </div>
+
+      {showPrintPreview &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Zugangs-Kärtchen Druckvorschau"
+            className="print-cards-root fixed inset-0 z-50 glass-backdrop overflow-y-auto p-4 sm:p-6"
+          >
+            <div className="max-w-4xl mx-auto bg-white rounded-2xl border border-border shadow-xl p-5 sm:p-7 space-y-5 print:max-w-none print:rounded-none print:border-0 print:shadow-none print:p-0">
+              <div className="no-print flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-border">
+                <div>
+                  <h2 className="font-display font-extrabold text-lg text-ink">
+                    Zugangs-Kärtchen drucken
+                  </h2>
+                  <p className="text-xs text-ink-muted mt-0.5">
+                    {credentials.length}{' '}
+                    {credentials.length === 1 ? 'Kärtchen' : 'Kärtchen'} zum Ausschneiden ·
+                    Passwörter werden nicht dauerhaft gespeichert.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="h-9 px-4 rounded-xl bg-ink text-white hover:bg-ink/90 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Jetzt drucken</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowPrintPreview(false)}
+                    className="h-9 px-3.5 rounded-xl border border-border bg-canvas hover:bg-white text-xs font-semibold text-ink inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Schließen</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="print-cards-grid grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {credentials.map((item) => (
+                  <article
+                    key={`card-${item.className}-${item.username}`}
+                    className="print-login-card rounded-xl border-2 border-dashed border-border-strong bg-white p-4 space-y-3 text-ink"
+                  >
+                    <div className="flex items-baseline justify-between gap-2 border-b border-border pb-2">
+                      <span className="font-display font-extrabold text-sm tracking-tight text-ink">
+                        mathe<span className="font-semibold text-ink-muted">werkstatt</span>
+                      </span>
+                      <span className="text-[11px] font-semibold text-ink-muted truncate">
+                        Klasse: {item.className}
+                      </span>
+                    </div>
+
+                    <div>
+                      <span className="block text-[10px] uppercase tracking-wider text-ink-subtle font-semibold">
+                        Name
+                      </span>
+                      <strong className="font-display font-bold text-base text-ink block truncate">
+                        {item.displayName}
+                      </strong>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2">
+                      <div className="rounded-lg border border-border bg-canvas/70 px-3 py-2">
+                        <span className="block text-[10px] uppercase tracking-wider text-ink-subtle font-semibold">
+                          Anmeldung
+                        </span>
+                        <span className="font-mono text-sm font-semibold text-ink break-all">
+                          {item.loginIdentifier}
+                        </span>
+                      </div>
+                      <div className="rounded-lg border border-indigo-math/30 bg-indigo-soft/40 px-3 py-2">
+                        <span className="block text-[10px] uppercase tracking-wider text-ink-subtle font-semibold">
+                          Start-Passwort
+                        </span>
+                        <span className="font-mono text-base font-bold tracking-wide text-ink select-all break-all">
+                          {item.password}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="pt-1 border-t border-border/70 space-y-0.5 text-[10px] text-ink-subtle">
+                      {appUrl && (
+                        <p className="font-mono text-ink-muted break-all">Seite: {appUrl}</p>
+                      )}
+                      <p>Bitte gut aufbewahren und geheim halten.</p>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </section>
   );
 }
@@ -582,6 +708,10 @@ export function CreateClassWizard({
           </div>
         ) : (
           <div className="atelier-card rounded-xl p-3.5 space-y-3">
+            <p className="text-[11px] text-ink-muted">
+              Datenschutz-Tipp (DSGVO): Empfohlen sind Spitznamen oder Kürzel (z. B. „Lena M.“)
+              ohne echte E-Mail-Adresse.
+            </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               <div>
                 <label
@@ -1106,6 +1236,10 @@ export function ClassStudentInvitePanel({
           onSubmit={(e) => void handleCreateSubmit(e)}
           className="rounded-xl border border-border bg-canvas/75 p-4 space-y-3"
         >
+          <p className="text-[11px] text-ink-muted">
+            Datenschutz-Tipp (DSGVO): Empfohlen sind Spitznamen oder Kürzel (z. B. „Max K.“)
+            ohne echte E-Mail-Adresse.
+          </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
             <div>
               <label

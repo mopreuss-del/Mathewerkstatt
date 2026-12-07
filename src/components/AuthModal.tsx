@@ -751,6 +751,10 @@ export function AuthModal({
               3–24 Zeichen (Buchstaben, Zahlen, _, ., -) · Jeder Benutzer- und Anzeigename ist
               eindeutig.
             </p>
+            <p className="text-[11px] text-ink-muted -mt-2">
+              Datenschutz-Tipp: Nutze am besten einen Spitznamen oder Vorname + Kürzel statt deines
+              vollen Namens — eine E-Mail ist optional.
+            </p>
 
             <div>
               <label htmlFor="regEmail" className="block text-xs font-medium text-ink-muted mb-1">
