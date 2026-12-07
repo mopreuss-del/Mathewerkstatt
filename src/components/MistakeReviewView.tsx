@@ -102,7 +102,7 @@ export function MistakeReviewView({onBackHome, onNotify}: MistakeReviewViewProps
       </header>
 
       {snapshot.length === 0 ? (
-        <div className="bg-white border border-border rounded-2xl p-10 text-center space-y-3">
+        <div className="atelier-card rounded-[22px] p-10 text-center space-y-3">
           <CheckCircle2 className="w-8 h-8 text-emerald-ok mx-auto" aria-hidden="true" />
           <h2 className="font-display font-bold text-lg text-ink">
             Keine offenen Fehleraufgaben
@@ -132,12 +132,13 @@ export function MistakeReviewView({onBackHome, onNotify}: MistakeReviewViewProps
             };
 
             return (
-              <article key={key} className="bg-white border border-border rounded-2xl overflow-hidden">
+              <article key={key} className="atelier-card rounded-[22px] overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-border/70 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs text-ink-muted">
-                    <span className="w-7 h-7 rounded-lg bg-accent-soft text-accent font-mono tabular-nums font-semibold grid place-items-center">
+                    <span className="font-mono tabular-nums font-bold text-accent">
                       {String(idx + 1).padStart(2, '0')}
                     </span>
+                    <span aria-hidden="true">·</span>
                     <span className="font-semibold text-ink">{entry.category}</span>
                     <span aria-hidden="true">·</span>
                     <span>{entry.item}</span>

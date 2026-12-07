@@ -2,6 +2,7 @@ import {useMemo, useState} from 'react';
 import {ArrowRight, CheckCircle2, Play, RotateCcw, Trophy, Users, XCircle} from 'lucide-react';
 import {catalog, generateTopicQuestion, questionCount} from '../data/catalog';
 import {MathVisual} from './MathVisual';
+import {GlassSegmentedControl} from './GlassSegmentedControl';
 import type {MathQuestion} from '../types/math';
 
 interface TeamQuizViewProps {
@@ -87,7 +88,7 @@ export function TeamQuizView({category, item}: TeamQuizViewProps) {
 
   if (stage === 'setup') {
     return (
-      <section className="bg-white border border-border rounded-2xl p-6 space-y-5">
+      <section className="atelier-card rounded-[22px] p-6 space-y-5">
         <div className="flex items-start gap-3">
           <span className="w-10 h-10 rounded-xl bg-accent-soft text-accent grid place-items-center shrink-0">
             <Users className="w-5 h-5" aria-hidden="true" />
@@ -105,75 +106,56 @@ export function TeamQuizView({category, item}: TeamQuizViewProps) {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="bg-canvas border border-border rounded-xl p-3.5 space-y-2">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div className="bg-canvas/75 border border-border rounded-xl p-3.5 space-y-2.5">
             <span className="text-xs font-semibold text-ink block">Anzahl Teams</span>
-            <div className="flex gap-1.5">
-              {[2, 3, 4].map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  onClick={() => setTeamCount(n)}
-                  className={`flex-1 h-9 rounded-lg text-xs font-semibold border transition-colors ${
-                    teamCount === n
-                      ? 'bg-ink text-white border-ink'
-                      : 'bg-white text-ink-muted border-border hover:text-ink'
-                  }`}
-                >
-                  {n} Teams
-                </button>
-              ))}
-            </div>
+            <GlassSegmentedControl
+              ariaLabel="Anzahl der Teams"
+              size="xs"
+              tone="ink"
+              value={String(teamCount)}
+              onChange={(val) => setTeamCount(Number(val))}
+              options={[
+                {value: '2', label: '2 Teams'},
+                {value: '3', label: '3 Teams'},
+                {value: '4', label: '4 Teams'},
+              ]}
+            />
           </div>
 
-          <div className="bg-canvas border border-border rounded-xl p-3.5 space-y-2">
+          <div className="bg-canvas/75 border border-border rounded-xl p-3.5 space-y-2.5">
             <span className="text-xs font-semibold text-ink block">Runden je Team</span>
-            <div className="flex gap-1.5">
-              {[3, 4, 5].map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  onClick={() => setRoundsPerTeam(r)}
-                  className={`flex-1 h-9 rounded-lg text-xs font-semibold border transition-colors ${
-                    roundsPerTeam === r
-                      ? 'bg-ink text-white border-ink'
-                      : 'bg-white text-ink-muted border-border hover:text-ink'
-                  }`}
-                >
-                  {r} Runden
-                </button>
-              ))}
-            </div>
+            <GlassSegmentedControl
+              ariaLabel="Runden je Team"
+              size="xs"
+              tone="ink"
+              value={String(roundsPerTeam)}
+              onChange={(val) => setRoundsPerTeam(Number(val))}
+              options={[
+                {value: '3', label: '3 Runden'},
+                {value: '4', label: '4 Runden'},
+                {value: '5', label: '5 Runden'},
+              ]}
+            />
           </div>
 
-          <div className="bg-canvas border border-border rounded-xl p-3.5 space-y-2">
+          <div className="bg-canvas/75 border border-border rounded-xl p-3.5 space-y-2.5">
             <span className="text-xs font-semibold text-ink block">Aufgaben-Mix</span>
-            <div className="flex gap-1.5">
-              <button
-                type="button"
-                onClick={() => setPoolMode('mixed')}
-                className={`flex-1 h-9 rounded-lg text-xs font-semibold border transition-colors ${
-                  poolMode === 'mixed'
-                    ? 'bg-ink text-white border-ink'
-                    : 'bg-white text-ink-muted border-border hover:text-ink'
-                }`}
-              >
-                Klassen-Mix
-              </button>
-              {category !== 'Prüfungsgrundlagen' && (
-                <button
-                  type="button"
-                  onClick={() => setPoolMode('topic')}
-                  className={`flex-1 h-9 rounded-lg text-xs font-semibold border transition-colors ${
-                    poolMode === 'topic'
-                      ? 'bg-ink text-white border-ink'
-                      : 'bg-white text-ink-muted border-border hover:text-ink'
-                  }`}
-                >
-                  Dieses Thema
-                </button>
-              )}
-            </div>
+            <GlassSegmentedControl
+              ariaLabel="Aufgaben-Mix"
+              size="xs"
+              tone="ink"
+              value={poolMode}
+              onChange={(val) => setPoolMode(val)}
+              options={
+                category !== 'Prüfungsgrundlagen'
+                  ? [
+                      {value: 'mixed' as const, label: 'Klassen-Mix'},
+                      {value: 'topic' as const, label: 'Dieses Thema'},
+                    ]
+                  : [{value: 'mixed' as const, label: 'Klassen-Mix'}]
+              }
+            />
           </div>
         </div>
 
@@ -194,7 +176,7 @@ export function TeamQuizView({category, item}: TeamQuizViewProps) {
                 onChange={(e) =>
                   setTeamNames((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))
                 }
-                className="w-full h-10 rounded-xl border border-border bg-canvas px-3 text-sm text-ink focus:outline-none focus:border-accent focus:bg-white"
+                className="w-full h-10 rounded-xl glass-well px-3 text-sm text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
               />
             </div>
           ))}
@@ -250,10 +232,10 @@ export function TeamQuizView({category, item}: TeamQuizViewProps) {
             return (
               <div
                 key={team.name + idx}
-                className={`rounded-2xl border p-3.5 transition-all ${
+                className={`rounded-2xl p-3.5 transition-all ${
                   isTurn
-                    ? 'bg-white border-ink ring-2 ring-ink/10'
-                    : 'bg-white/75 border-border text-ink-muted'
+                    ? 'glass-panel ring-2 ring-accent/25 border-accent/40'
+                    : 'glass-panel-subtle text-ink-muted opacity-85'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 mb-1">
@@ -273,7 +255,7 @@ export function TeamQuizView({category, item}: TeamQuizViewProps) {
         </div>
 
         {/* Classroom Question Stage */}
-        <article className="bg-white border border-border rounded-2xl p-6 sm:p-7 space-y-5">
+        <article className="atelier-card rounded-[22px] p-6 sm:p-7 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border/70">
             <div className="flex items-center gap-2 text-xs">
               <span className={`px-2.5 py-1 rounded-lg border font-semibold ${activeTeam.colorClass}`}>
@@ -372,7 +354,7 @@ export function TeamQuizView({category, item}: TeamQuizViewProps) {
   const winners = ranked.filter((t) => t.score === topScore);
 
   return (
-    <section className="bg-white border border-border rounded-2xl p-6 sm:p-8 text-center space-y-6">
+    <section className="atelier-card rounded-[22px] p-6 sm:p-8 text-center space-y-6">
       <span className="w-12 h-12 rounded-2xl bg-accent-soft text-accent grid place-items-center mx-auto">
         <Trophy className="w-6 h-6" aria-hidden="true" />
       </span>

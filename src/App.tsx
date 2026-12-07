@@ -220,7 +220,7 @@ function MathewerkstattShell() {
 
   return (
     <SolidExplorerProvider value={explorerContextValue}>
-      <div className="min-h-screen bg-canvas text-ink flex flex-col">
+      <div className="min-h-screen text-ink flex flex-col">
         <TopBar
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
@@ -232,10 +232,10 @@ function MathewerkstattShell() {
         />
 
         <div
-          className={`w-full max-w-[1480px] mx-auto flex-1 px-4 sm:px-6 lg:px-8 py-6 lg:py-8 grid grid-cols-1 gap-6 lg:gap-8 items-start ${
+          className={`w-full max-w-[1480px] mx-auto flex-1 px-4 sm:px-6 lg:px-8 py-5 lg:py-7 grid grid-cols-1 gap-6 lg:gap-7 items-start ${
             isWideView
-              ? 'lg:grid-cols-[248px_minmax(0,1fr)]'
-              : 'lg:grid-cols-[248px_minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)_272px]'
+              ? 'lg:grid-cols-[264px_minmax(0,1fr)]'
+              : 'lg:grid-cols-[264px_minmax(0,1fr)] xl:grid-cols-[264px_minmax(0,1fr)_280px]'
           }`}
         >
           <TopicSidebar
@@ -365,7 +365,7 @@ function MathewerkstattShell() {
         </main>
 
         {!isWideView && (
-          <div className="hidden xl:block sticky top-[96px]">
+          <div className="hidden xl:block sticky top-[92px]">
             <RightRail
               onOpenExplorer={() => handleOpenExplorer()}
               onOpenFormulas={() => setToolModal('formulas')}
@@ -405,7 +405,7 @@ function MathewerkstattShell() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 bg-ink text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg"
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 glass-toast text-white text-xs font-medium px-4 py-2.5 rounded-2xl whitespace-nowrap max-w-[92vw] truncate"
         >
           {toastMessage}
         </div>

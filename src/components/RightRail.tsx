@@ -39,7 +39,7 @@ export function RightRail({
       </div>
 
       {/* Real current week activity card */}
-      <article className="bg-white border border-border rounded-2xl p-4">
+      <article className="glass-panel rounded-[22px] p-4">
         <div className="flex items-center justify-between mb-4">
           <strong className="font-display text-sm font-bold text-ink">Diese Woche</strong>
           <span className="text-xs font-mono tabular-nums text-ink-subtle">
@@ -120,7 +120,7 @@ export function RightRail({
       </article>
 
       {/* Weekly goal meter */}
-      <article className="bg-white border border-border rounded-2xl p-4">
+      <article className="glass-panel rounded-[22px] p-4">
         <div className="flex items-center justify-between text-xs mb-2">
           <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
             Wochenziel
@@ -200,7 +200,7 @@ export function RightRail({
         )}
       </article>
 
-      <div className="h-px bg-border my-2" />
+      <div className="h-px bg-border/70 my-2" />
 
       {/* Quick tools */}
       <div className="space-y-2.5">
@@ -213,7 +213,7 @@ export function RightRail({
         <button
           type="button"
           onClick={onOpenExplorer}
-          className="w-full bg-white border border-border hover:border-border-strong rounded-2xl p-3 flex items-center gap-3 text-left transition-all duration-150 hover:-translate-y-0.5"
+          className="w-full glass-control rounded-2xl p-3 flex items-center gap-3 text-left hover:-translate-y-0.5 cursor-pointer"
         >
           <span className="w-9 h-9 rounded-xl bg-accent-soft text-accent grid place-items-center shrink-0">
             <Box className="w-4 h-4" aria-hidden="true" />
@@ -232,7 +232,7 @@ export function RightRail({
         <button
           type="button"
           onClick={onOpenFormulas}
-          className="w-full bg-white border border-border hover:border-border-strong rounded-2xl p-3 flex items-center gap-3 text-left transition-all duration-150 hover:-translate-y-0.5"
+          className="w-full glass-control rounded-2xl p-3 flex items-center gap-3 text-left hover:-translate-y-0.5 cursor-pointer"
         >
           <span className="w-9 h-9 rounded-xl bg-indigo-soft text-indigo-math grid place-items-center shrink-0">
             <Sigma className="w-4 h-4" aria-hidden="true" />
@@ -251,7 +251,7 @@ export function RightRail({
         <button
           type="button"
           onClick={onOpenCalculator}
-          className="w-full bg-white border border-border hover:border-border-strong rounded-2xl p-3 flex items-center gap-3 text-left transition-all duration-150 hover:-translate-y-0.5"
+          className="w-full glass-control rounded-2xl p-3 flex items-center gap-3 text-left hover:-translate-y-0.5 cursor-pointer"
         >
           <span className="w-9 h-9 rounded-xl bg-emerald-soft text-emerald-ok grid place-items-center shrink-0">
             <Calculator className="w-4 h-4" aria-hidden="true" />
@@ -269,7 +269,7 @@ export function RightRail({
       </div>
 
       {/* Editorial Quote */}
-      <article className="bg-surface-muted/80 border border-border rounded-2xl p-4">
+      <article className="glass-panel-subtle rounded-[22px] p-4">
         <span className="font-serif text-2xl leading-none text-accent block mb-1" aria-hidden="true">
           “
         </span>

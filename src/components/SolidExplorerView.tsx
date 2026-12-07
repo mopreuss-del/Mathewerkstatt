@@ -45,11 +45,11 @@ const TEXT_ACCENT: Record<SemanticAccent, string> = {
   amber: 'text-amber-hint',
 };
 
-const BORDER_LEFT_ACCENT: Record<SemanticAccent, string> = {
-  indigo: 'border-l-indigo-math',
-  accent: 'border-l-accent',
-  emerald: 'border-l-emerald-ok',
-  amber: 'border-l-amber-hint',
+const DOT_ACCENT: Record<SemanticAccent, string> = {
+  indigo: 'bg-indigo-math',
+  accent: 'bg-accent',
+  emerald: 'bg-emerald-ok',
+  amber: 'bg-amber-hint',
 };
 
 const SOLID_TO_TOPIC: Partial<Record<SolidKind, string>> = {
@@ -195,7 +195,7 @@ export function SolidExplorerView({
           <button
             type="button"
             onClick={() => onPracticeTopic(relatedTopic)}
-            className="rounded-xl border border-border-strong bg-white hover:border-accent/50 hover:bg-accent-soft/50 px-3.5 py-2 text-xs font-semibold text-ink hover:text-accent transition-colors shrink-0"
+            className="rounded-xl glass-control hover:border-accent/45 px-3.5 py-2 text-xs font-semibold text-ink hover:text-accent transition-colors whitespace-nowrap shrink-0"
           >
             Aufgaben zu „{relatedTopic}“ üben →
           </button>
@@ -226,8 +226,8 @@ export function SolidExplorerView({
               cameraCommand={cameraCommand}
             />
 
-            {/* Collapsible bottom dock (solid white/95, zero backdrop-blur over WebGL!) */}
-            <div className="mt-2.5 rounded-2xl border border-border bg-white overflow-hidden">
+            {/* Collapsible bottom dock (solid atelier porcelain, zero backdrop-blur near WebGL!) */}
+            <div className="mt-2.5 rounded-2xl atelier-card overflow-hidden">
               <div className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
                 {/* Camera presets */}
                 <div className="flex items-center gap-1" role="group" aria-label="Kamera-Ansichten">
@@ -431,7 +431,7 @@ export function SolidExplorerView({
           </div>
 
           {/* Solid picker grid underneath stage on desktop for roomy visual selection */}
-          <div className="bg-white border border-border rounded-2xl p-4">
+          <div className="atelier-card rounded-[22px] p-4">
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-xs font-semibold tracking-wider text-ink-subtle uppercase">
                 Körper auswählen
@@ -470,7 +470,7 @@ export function SolidExplorerView({
         {/* RIGHT ZONE: Live Dimension Sliders, Topology & Formula Breakdown */}
         <div className="space-y-4 min-w-0">
           {/* Sliders card */}
-          <article className="bg-white border border-border rounded-2xl p-4 space-y-3.5">
+          <article className="atelier-card rounded-[22px] p-4 space-y-3.5">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-sm font-bold text-ink">
                 Maße live ändern
@@ -524,7 +524,7 @@ export function SolidExplorerView({
           </article>
 
           {/* Topology & Interactive Face Counter */}
-          <article className="bg-white border border-border rounded-2xl p-4 space-y-3">
+          <article className="atelier-card rounded-[22px] p-4 space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-sm font-bold text-ink">
                 Ecken, Kanten & Flächen
@@ -580,7 +580,7 @@ export function SolidExplorerView({
           </article>
 
           {/* Step-by-step live formulas */}
-          <article className="bg-white border border-border rounded-2xl p-4 space-y-2.5">
+          <article className="atelier-card rounded-[22px] p-4 space-y-2.5">
             <h2 className="font-display text-sm font-bold text-ink">
               Formeln & Live-Rechnung
             </h2>
@@ -589,10 +589,16 @@ export function SolidExplorerView({
               {metrics.formulas.map((row) => (
                 <div
                   key={row.symbol}
-                  className={`rounded-xl border border-border border-l-[3px] ${BORDER_LEFT_ACCENT[row.accent]} bg-canvas/55 px-3 py-2.5`}
+                  className="rounded-xl border border-border bg-canvas/60 px-3 py-2.5"
                 >
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-xs font-semibold text-ink">{row.title}</span>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink">
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${DOT_ACCENT[row.accent]}`}
+                        aria-hidden="true"
+                      />
+                      <span>{row.title}</span>
+                    </span>
                     <span className="font-mono text-[11px] text-ink-muted">
                       {row.formula}
                     </span>

@@ -460,8 +460,8 @@ service cloud.firestore {
     match /users/{userId} {
       // Single-doc get allowed for owner, admin, or teacher (exact lookup via hashed nameClaim or class roster)
       allow get: if isCloudUser() && isValidId(userId) && (isOwner(userId) || isTeacher());
-      // Full user listing strictly restricted to admins
-      allow list: if isAdmin();
+      // Admins can list all users; teachers can strictly list student accounts for class invitations
+      allow list: if isAdmin() || (isTeacher() && resource.data.role == 'schueler');
 
       allow create: if isCloudUser()
         && isValidId(userId)
@@ -476,7 +476,18 @@ service cloud.firestore {
             && hasValidAtomicClaim(incoming().displayNameClaimId, userId)
           )
           ||
-          // Tier 2: Learner self-registration (strictly schueler; unique name claims enforced atomically)
+          // Tier 2: Teacher creating a brand-new student account (strictly schueler + password auth; atomic claims)
+          (
+            isTeacher()
+            && incoming().role == 'schueler'
+            && incoming().authProvider == 'password'
+            && incoming().progress.solved == 0
+            && incoming().progress.points == 0
+            && hasValidAtomicClaim(incoming().usernameClaimId, userId)
+            && hasValidAtomicClaim(incoming().displayNameClaimId, userId)
+          )
+          ||
+          // Tier 3: Learner self-registration (strictly schueler; unique name claims enforced atomically)
           (
             isOwner(userId)
             && incoming().role == 'schueler'
@@ -563,6 +574,12 @@ service cloud.firestore {
           (
             incoming().ownerId == request.auth.uid
             && claimMatchesUsersDocAfter(claimId, request.auth.uid)
+          )
+          || (
+            isTeacher()
+            && !exists(/databases/$(database)/documents/users/$(incoming().ownerId))
+            && claimMatchesUsersDocAfter(claimId, incoming().ownerId)
+            && getAfter(/databases/$(database)/documents/users/$(incoming().ownerId)).data.role == 'schueler'
           )
           || isAdmin()
         );

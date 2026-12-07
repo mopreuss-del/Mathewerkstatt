@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import {catalog, questionCount, slug} from '../data/catalog';
 import {useAuth} from '../context/AuthContext';
+import {GlassSegmentedControl} from './GlassSegmentedControl';
 import type {CategoryTint, ClassInvite, Classroom} from '../types/math';
 
 interface DashboardViewProps {
@@ -109,7 +110,7 @@ export function DashboardView({
 
         <div
           aria-hidden="true"
-          className="hidden sm:flex items-center gap-2 select-none px-5 py-4 rounded-2xl border border-dashed border-border-strong/80 bg-white/60 -rotate-3 shrink-0"
+          className="hidden sm:flex items-center gap-2 select-none px-5 py-3.5 rounded-2xl glass-panel -rotate-2 shrink-0"
         >
           <span className="font-mono text-2xl font-semibold text-indigo-math">⅓</span>
           <span className="font-mono text-xl text-ink-subtle">+</span>
@@ -241,7 +242,7 @@ export function DashboardView({
           {classNotices.slice(0, 2).map((cls) => (
             <div
               key={cls.id}
-              className="rounded-2xl border border-border bg-white px-4 py-3 flex items-start gap-2.5 text-xs"
+              className="atelier-card rounded-2xl px-4 py-3 flex items-start gap-2.5 text-xs"
             >
               <Megaphone
                 className="w-4 h-4 text-indigo-math shrink-0 mt-0.5"
@@ -258,7 +259,7 @@ export function DashboardView({
 
       {/* Calm profile prompt for guest learners */}
       {!isAuthenticated && showGuestNotice && platformSettings.showGuestNotice && (
-        <div className="bg-white border border-border rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="glass-panel rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 text-xs text-ink-muted min-w-0">
             <UserCheck className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
             <span>
@@ -286,7 +287,7 @@ export function DashboardView({
       )}
 
       {/* Primary Focal Anchor: Dynamic Continue Learning */}
-      <article className="relative overflow-hidden rounded-2xl bg-[#EFF3FA] border border-[#DCE3F0] p-6 sm:p-7">
+      <article className="relative overflow-hidden rounded-[24px] glass-hero p-6 sm:p-7">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 pb-8">
           <div className="relative z-10 max-w-md">
             <span className="text-[11px] font-semibold tracking-wider text-indigo-math uppercase block mb-2.5">
@@ -302,7 +303,7 @@ export function DashboardView({
               <button
                 type="button"
                 onClick={() => onSelectTopic(continueCategory, continueItem)}
-                className="inline-flex items-center gap-2.5 bg-ink text-white hover:bg-ink/90 transition-all duration-150 hover:-translate-y-0.5 rounded-xl px-4 py-2.5 text-xs font-semibold whitespace-nowrap"
+                className="inline-flex items-center gap-2.5 bg-ink text-white hover:bg-ink/90 active:scale-[0.985] transition-all duration-150 hover:-translate-y-0.5 rounded-xl px-4 py-2.5 text-xs font-semibold whitespace-nowrap shadow-sm cursor-pointer"
               >
                 <span>{progress.lastTopic ? 'Weiter üben' : 'Jetzt starten'}</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -311,7 +312,7 @@ export function DashboardView({
               <button
                 type="button"
                 onClick={onStartTeamQuiz}
-                className="inline-flex items-center gap-2 bg-white/90 hover:bg-white text-ink border border-[#CED7E7] transition-colors rounded-xl px-3.5 py-2.5 text-xs font-semibold whitespace-nowrap"
+                className="inline-flex items-center gap-2 glass-control text-ink rounded-xl px-3.5 py-2.5 text-xs font-semibold whitespace-nowrap cursor-pointer"
               >
                 <Trophy className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
                 <span>Teamquiz (Klasse)</span>
@@ -323,18 +324,18 @@ export function DashboardView({
             aria-hidden="true"
             className="hidden sm:flex items-center gap-2.5 pr-2 rotate-3 select-none"
           >
-            <div className="w-14 h-22 rounded-xl bg-white border border-border/80 shadow-sm flex flex-col items-center justify-center font-mono font-semibold text-xl text-ink -rotate-6">
+            <div className="w-14 h-22 rounded-xl atelier-card flex flex-col items-center justify-center font-mono font-semibold text-xl text-ink -rotate-6">
               <span>3</span>
               <span className="w-6 h-0.5 bg-accent my-1 rounded-full" />
               <span>4</span>
             </div>
             <span className="font-mono text-lg text-ink-muted">+</span>
-            <div className="w-12 h-18 rounded-xl bg-white border border-border/80 shadow-sm flex flex-col items-center justify-center font-mono font-semibold text-lg text-indigo-math rotate-6">
+            <div className="w-12 h-18 rounded-xl atelier-card flex flex-col items-center justify-center font-mono font-semibold text-lg text-indigo-math rotate-6">
               <span>1</span>
               <span className="w-5 h-0.5 bg-indigo-math/50 my-1 rounded-full" />
               <span>8</span>
             </div>
-            <div className="ml-1 rounded-xl bg-accent-soft border border-accent/20 px-3 py-1.5 font-mono font-bold text-base text-accent -rotate-6">
+            <div className="ml-1 rounded-xl glass-nav-accent px-3 py-1.5 font-mono font-bold text-base text-accent -rotate-6">
               = ⅞
             </div>
           </div>
@@ -358,7 +359,7 @@ export function DashboardView({
 
       {/* 3 KPI Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <article className="bg-white border border-border rounded-2xl p-4 flex items-center gap-3.5">
+        <article className="atelier-card rounded-2xl p-4 flex items-center gap-3.5">
           <span className="w-10 h-10 rounded-xl bg-indigo-soft text-indigo-math grid place-items-center shrink-0">
             <Sparkles className="w-4 h-4" aria-hidden="true" />
           </span>
@@ -373,7 +374,7 @@ export function DashboardView({
           </div>
         </article>
 
-        <article className="bg-white border border-border rounded-2xl p-4 flex items-center gap-3.5">
+        <article className="atelier-card rounded-2xl p-4 flex items-center gap-3.5">
           <span className="w-10 h-10 rounded-xl bg-emerald-soft text-emerald-ok grid place-items-center shrink-0">
             <Check className="w-4 h-4" aria-hidden="true" />
           </span>
@@ -388,7 +389,7 @@ export function DashboardView({
           </div>
         </article>
 
-        <article className="bg-white border border-border rounded-2xl p-4 flex items-center gap-3.5">
+        <article className="atelier-card rounded-2xl p-4 flex items-center gap-3.5">
           <span className="w-10 h-10 rounded-xl bg-accent-soft text-accent grid place-items-center shrink-0">
             <Clock className="w-4 h-4" aria-hidden="true" />
           </span>
@@ -415,49 +416,26 @@ export function DashboardView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-1 p-1 bg-surface-muted border border-border rounded-xl">
-              <button
-                type="button"
-                onClick={() => setActiveTab('all')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                  activeTab === 'all'
-                    ? 'bg-white text-ink shadow-xs'
-                    : 'text-ink-muted hover:text-ink'
-                }`}
-              >
-                Alle Themen
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('bookmarked')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap inline-flex items-center gap-1.5 ${
-                  activeTab === 'bookmarked'
-                    ? 'bg-white text-ink shadow-xs'
-                    : 'text-ink-muted hover:text-ink'
-                }`}
-              >
-                <Star className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
-                <span>Gemerkt</span>
-                <span className="font-mono tabular-nums text-[11px] text-ink-subtle">
-                  {bookmarkedTopics.length}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('mistakes')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap inline-flex items-center gap-1.5 ${
-                  activeTab === 'mistakes'
-                    ? 'bg-white text-ink shadow-xs'
-                    : 'text-ink-muted hover:text-ink'
-                }`}
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-indigo-math" aria-hidden="true" />
-                <span>Fehler</span>
-                <span className="font-mono tabular-nums text-[11px] text-ink-subtle">
-                  {progress.mistakeLog.length}
-                </span>
-              </button>
-            </div>
+            <GlassSegmentedControl<DashboardTab>
+              ariaLabel="Themenfilter"
+              value={activeTab}
+              onChange={setActiveTab}
+              options={[
+                {value: 'all', label: 'Alle Themen'},
+                {
+                  value: 'bookmarked',
+                  label: 'Gemerkt',
+                  icon: <Star className="w-3.5 h-3.5 text-accent" aria-hidden="true" />,
+                  badge: bookmarkedTopics.length,
+                },
+                {
+                  value: 'mistakes',
+                  label: 'Fehler',
+                  icon: <RotateCcw className="w-3.5 h-3.5 text-indigo-math" aria-hidden="true" />,
+                  badge: progress.mistakeLog.length,
+                },
+              ]}
+            />
 
             <button
               type="button"
@@ -493,7 +471,7 @@ export function DashboardView({
                     key={group.name}
                     type="button"
                     onClick={() => onSelectTopic(group.name, group.items[0])}
-                    className="group bg-white border border-border hover:border-border-strong rounded-2xl p-4 text-left flex flex-col min-h-[120px] transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_10px_28px_rgba(30,41,59,0.06)]"
+                    className="group atelier-card-interactive rounded-2xl p-4 text-left flex flex-col min-h-[120px] hover:-translate-y-0.5 cursor-pointer"
                   >
                     <div className="flex items-center justify-between w-full mb-3">
                       <span
@@ -530,7 +508,7 @@ export function DashboardView({
               })}
             </div>
           ) : (
-            <div className="bg-white border border-border rounded-2xl p-10 text-center">
+            <div className="atelier-card rounded-2xl p-10 text-center">
               <p className="text-sm text-ink-muted mb-2">
                 Kein Thema für „{searchQuery}“ gefunden.
               </p>
@@ -550,7 +528,7 @@ export function DashboardView({
                     key={`${entry.category}-${entry.item}`}
                     type="button"
                     onClick={() => onSelectTopic(entry.category, entry.item)}
-                    className="group bg-white border border-border hover:border-border-strong rounded-2xl p-4 text-left flex items-center justify-between gap-3 transition-all duration-150 hover:-translate-y-0.5"
+                    className="group atelier-card-interactive rounded-2xl p-4 text-left flex items-center justify-between gap-3 hover:-translate-y-0.5 cursor-pointer"
                   >
                     <div className="min-w-0">
                       <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase block mb-1">
@@ -568,7 +546,7 @@ export function DashboardView({
               })}
             </div>
           ) : (
-            <div className="bg-white border border-border rounded-2xl p-8 text-center space-y-2">
+            <div className="atelier-card rounded-2xl p-8 text-center space-y-2">
               <Star className="w-6 h-6 text-accent mx-auto" aria-hidden="true" />
               <p className="text-sm font-semibold text-ink">Noch keine Themen gemerkt</p>
               <p className="text-xs text-ink-muted">
@@ -579,7 +557,7 @@ export function DashboardView({
 
         {activeTab === 'mistakes' &&
           (progress.mistakeLog.length > 0 ? (
-            <div className="bg-white border border-border rounded-2xl p-6 space-y-4">
+            <div className="atelier-card rounded-2xl p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <h3 className="font-display font-bold text-base text-ink">
@@ -618,7 +596,7 @@ export function DashboardView({
               </div>
             </div>
           ) : (
-            <div className="bg-white border border-border rounded-2xl p-8 text-center space-y-2">
+            <div className="atelier-card rounded-2xl p-8 text-center space-y-2">
               <Check className="w-6 h-6 text-emerald-ok mx-auto" aria-hidden="true" />
               <p className="text-sm font-semibold text-ink">Alles fehlerfrei!</p>
               <p className="text-xs text-ink-muted">

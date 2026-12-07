@@ -467,14 +467,10 @@ export async function cloudListClassInvitesForTeacher(
   }
 }
 
-export async function cloudInviteStudentToClass(
+export async function cloudInviteStudentByAccount(
   classroom: Classroom,
-  nameOrUsername: string,
+  student: Pick<AdminUserDetail, 'id' | 'username' | 'displayName'>,
 ): Promise<CloudAuthResult<{invite: ClassInvite}>> {
-  const lookup = await cloudLookupUserByName(nameOrUsername);
-  if (!lookup.ok) return lookup;
-  const student = lookup.account;
-
   if (student.id === classroom.teacherUid) {
     return {ok: false, error: 'Du bist bereits die Lehrkraft dieser Klasse.'};
   }
@@ -556,6 +552,31 @@ export async function cloudInviteStudentToClass(
   } catch (error) {
     return mapFirebaseAuthError(error);
   }
+}
+
+export async function cloudInviteStudentToClass(
+  classroom: Classroom,
+  nameOrUsername: string,
+): Promise<CloudAuthResult<{invite: ClassInvite}>> {
+  const lookup = await cloudLookupUserByName(nameOrUsername);
+  if (!lookup.ok) return lookup;
+  return cloudInviteStudentByAccount(classroom, lookup.account);
+}
+
+export async function cloudAddStudentsToClass(
+  classroom: Classroom,
+  studentUids: string[],
+): Promise<CloudAuthResult<{classroom: Classroom}>> {
+  const uniqueAdd = studentUids.filter((id) => id && !classroom.memberUids.includes(id));
+  if (uniqueAdd.length === 0) return {ok: true, classroom};
+  const merged = Array.from(new Set([...classroom.memberUids, ...uniqueAdd]));
+  if (merged.length > 80) {
+    return {
+      ok: false,
+      error: 'Die maximale Klassengröße (80 Lernende) würde überschritten.',
+    };
+  }
+  return cloudUpdateClassroom(classroom.id, {memberUids: merged});
 }
 
 export async function cloudCancelClassInvite(inviteId: string): Promise<CloudAuthResult> {

@@ -27,6 +27,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -1360,6 +1361,200 @@ export async function cloudAdminCreateUser(
       };
     }
     return mapFirebaseAuthError(error);
+  } finally {
+    if (secondaryApp) {
+      await signOut(getAuth(secondaryApp)).catch(() => undefined);
+      await deleteApp(secondaryApp).catch(() => undefined);
+    }
+  }
+}
+
+export async function cloudListAllStudents(): Promise<
+  CloudAuthResult<{students: AdminUserDetail[]}>
+> {
+  try {
+    const q = query(
+      collection(db, 'users'),
+      where('role', '==', 'schueler'),
+      limit(300),
+    );
+    const snap = await getDocs(q);
+    const students = snap.docs
+      .map((d) => docToAdminDetail(d.data() as FirestoreUserDoc))
+      .sort((a, b) => a.displayName.localeCompare(b.displayName, 'de'));
+    return {ok: true, students};
+  } catch (error) {
+    return mapFirebaseAuthError(error);
+  }
+}
+
+export async function cloudTeacherCreateStudent(
+  actorUid: string,
+  actorUsername: string,
+  actorRole: UserRole,
+  payload: {
+    email?: string;
+    username: string;
+    password: string;
+    displayName?: string;
+  },
+): Promise<CloudAuthResult<{account: AdminUserDetail; verificationSent: boolean}>> {
+  if (actorRole !== 'lehrer' && actorRole !== 'admin') {
+    return {
+      ok: false,
+      error: 'Nur Lehrkräfte und Admins dürfen Schülerkonten anlegen.',
+    };
+  }
+
+  const rawEmail = (payload.email || '').trim().toLowerCase();
+  const hasRealEmail = rawEmail.length > 0;
+  const cleanUsername = payload.username.trim();
+  const usernameLower = cleanUsername.toLowerCase();
+  const cleanDisplay = (payload.displayName?.trim() || cleanUsername).slice(0, 32);
+  const displayLower = cleanDisplay.trim().toLowerCase();
+
+  if (hasRealEmail && !isValidEmailFormat(rawEmail)) {
+    return {
+      ok: false,
+      error: 'Bitte gib eine gültige E-Mail-Adresse ein oder lasse das Feld leer.',
+    };
+  }
+  if (!USERNAME_PATTERN.test(cleanUsername)) {
+    return {
+      ok: false,
+      error: 'Benutzername: 3–24 Zeichen (Buchstaben, Zahlen, _, ., -).',
+    };
+  }
+  if (cleanDisplay.length < 1 || cleanDisplay.length > 32) {
+    return {ok: false, error: 'Der Anzeigename darf 1 bis 32 Zeichen lang sein.'};
+  }
+  if (payload.password.length < 8) {
+    return {ok: false, error: 'Das Start-Passwort muss mindestens 8 Zeichen lang sein.'};
+  }
+
+  let secondaryApp: ReturnType<typeof initializeApp> | null = null;
+  let secondaryUser: FirebaseUser | null = null;
+  try {
+    const usernameClaimId = await computeNameClaimId(usernameLower);
+    const displayClaimId = await computeNameClaimId(displayLower);
+    const [usernameFree, displayFree] = await Promise.all([
+      isClaimAvailable(usernameClaimId),
+      displayClaimId === usernameClaimId
+        ? Promise.resolve(true)
+        : isClaimAvailable(displayClaimId),
+    ]);
+
+    if (!usernameFree) {
+      return {ok: false, error: `Der Benutzername „${cleanUsername}“ ist bereits vergeben.`};
+    }
+    if (!displayFree) {
+      return {ok: false, error: `Der Anzeigename „${cleanDisplay}“ wird bereits verwendet.`};
+    }
+
+    const settings = await loadCloudPlatformSettings().catch(() => DEFAULT_CLOUD_SETTINGS);
+    const authEmail = hasRealEmail ? rawEmail : await usernameToSyntheticEmail(usernameLower);
+
+    secondaryApp = initializeApp(
+      firebaseClientConfig,
+      `teacher-create-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    );
+    const secondaryAuth = getAuth(secondaryApp);
+    secondaryAuth.languageCode = 'de';
+    await setPersistence(secondaryAuth, inMemoryPersistence);
+
+    const cred = await createUserWithEmailAndPassword(
+      secondaryAuth,
+      authEmail,
+      payload.password,
+    );
+    secondaryUser = cred.user;
+
+    const progress = sanitizeProgressForFirestore(undefined, settings.defaultWeeklyGoal);
+    const nowIso = new Date().toISOString();
+    const userPayload: FirestoreUserDoc = {
+      uid: secondaryUser.uid,
+      username: cleanUsername,
+      usernameLower,
+      usernameClaimId,
+      displayName: cleanDisplay,
+      displayNameLower: displayLower,
+      displayNameClaimId: displayClaimId,
+      role: 'schueler',
+      authProvider: 'password',
+      progress,
+    };
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'users', secondaryUser.uid), {
+      ...userPayload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    if (usernameClaimId === displayClaimId) {
+      batch.set(doc(db, 'nameClaims', usernameClaimId), {
+        ownerId: secondaryUser.uid,
+        kind: 'both',
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(doc(db, 'nameClaims', usernameClaimId), {
+        ownerId: secondaryUser.uid,
+        kind: 'username',
+        createdAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'nameClaims', displayClaimId), {
+        ownerId: secondaryUser.uid,
+        kind: 'display',
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    if (actorRole === 'admin') {
+      batch.set(
+        doc(collection(db, 'auditLog')),
+        buildAuditPayload(
+          actorUid,
+          actorUsername,
+          'Schülerkonto angelegt',
+          `Neues Schülerkonto @${cleanUsername} über den Lehrerbereich erstellt.`,
+          cleanUsername,
+        ),
+      );
+    }
+
+    await batch.commit();
+
+    let verificationSent = false;
+    if (hasRealEmail) {
+      try {
+        await sendEmailVerification(secondaryUser);
+        verificationSent = true;
+      } catch {
+        // Optional best-effort verification link
+      }
+    }
+
+    return {
+      ok: true,
+      verificationSent,
+      account: docToAdminDetail({...userPayload, createdAt: nowIso, updatedAt: nowIso}),
+    };
+  } catch (error) {
+    if (secondaryUser) {
+      await deleteUser(secondaryUser).catch(() => undefined);
+    }
+    const code =
+      error && typeof error === 'object' && 'code' in error
+        ? String((error as {code?: unknown}).code || '')
+        : '';
+    if (!hasRealEmail && code === 'auth/email-already-in-use') {
+      return {
+        ok: false,
+        error: `Der Benutzername „${cleanUsername}“ ist bereits vergeben.`,
+      };
+    }
+    return mapFirebaseAuthError(error, 'name-claim');
   } finally {
     if (secondaryApp) {
       await signOut(getAuth(secondaryApp)).catch(() => undefined);

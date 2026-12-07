@@ -67,17 +67,17 @@ export function TopicSidebar({
         <div
           onClick={onClose}
           aria-hidden="true"
-          className="fixed inset-0 bg-ink/25 backdrop-blur-[2px] z-30 lg:hidden"
+          className="fixed inset-0 glass-backdrop z-30 lg:hidden"
         />
       )}
 
       <aside
         aria-label="Mathematikthemen"
-        className={`fixed lg:sticky top-16 lg:top-[96px] left-0 bottom-0 lg:bottom-auto z-40 lg:z-10 w-[272px] lg:w-full bg-canvas lg:bg-transparent border-r lg:border-r-0 border-border p-4 lg:p-0 flex flex-col lg:max-h-[calc(100vh-116px)] transition-transform duration-200 ease-out ${
+        className={`fixed lg:sticky top-0 lg:top-[92px] left-0 bottom-0 lg:bottom-auto z-40 lg:z-10 w-[280px] lg:w-full glass-sidebar-surface max-lg:rounded-r-2xl lg:rounded-[22px] p-4 lg:p-3.5 flex flex-col lg:max-h-[calc(100vh-114px)] transition-transform duration-200 ease-out ${
           isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
-        <div className="flex items-center justify-between mb-3 px-2">
+        <div className="flex items-center justify-between mb-2.5 px-2.5">
           <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
             Dein Lernraum
           </span>
@@ -97,10 +97,10 @@ export function TopicSidebar({
             onGoHome();
             onClose();
           }}
-          className={`w-full rounded-xl px-3 py-2.5 flex items-center gap-2.5 text-sm font-semibold transition-colors whitespace-nowrap ${
+          className={`w-full rounded-xl px-3 py-2 flex items-center gap-2.5 text-sm font-semibold transition-all duration-150 whitespace-nowrap cursor-pointer ${
             isDashboard
-              ? 'bg-accent-soft text-accent'
-              : 'text-ink-muted hover:bg-surface-muted/70 hover:text-ink'
+              ? 'glass-nav-accent text-accent'
+              : 'text-ink-muted hover:bg-white/65 hover:text-ink'
           }`}
         >
           <Home className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -114,10 +114,10 @@ export function TopicSidebar({
               onOpenExplorer();
               onClose();
             }}
-            className={`mt-1 w-full rounded-xl px-3 py-2.5 flex items-center gap-2.5 text-sm font-semibold transition-colors whitespace-nowrap ${
+            className={`mt-1 w-full rounded-xl px-3 py-2 flex items-center gap-2.5 text-sm font-semibold transition-all duration-150 whitespace-nowrap cursor-pointer ${
               isExplorerView
-                ? 'bg-indigo-soft text-indigo-math'
-                : 'text-ink-muted hover:bg-surface-muted/70 hover:text-ink'
+                ? 'glass-nav-indigo text-indigo-math'
+                : 'text-ink-muted hover:bg-white/65 hover:text-ink'
             }`}
           >
             <Box className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -132,10 +132,10 @@ export function TopicSidebar({
               onOpenClasses();
               onClose();
             }}
-            className={`mt-1 w-full rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 text-sm font-semibold transition-colors whitespace-nowrap ${
+            className={`mt-1 w-full rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-sm font-semibold transition-all duration-150 whitespace-nowrap cursor-pointer ${
               isClassesView
-                ? 'bg-accent-soft text-accent'
-                : 'text-ink-muted hover:bg-surface-muted/70 hover:text-ink'
+                ? 'glass-nav-accent text-accent'
+                : 'text-ink-muted hover:bg-white/65 hover:text-ink'
             }`}
           >
             <span className="inline-flex items-center gap-2.5 min-w-0">
@@ -159,10 +159,10 @@ export function TopicSidebar({
                 onOpenTeacher();
                 onClose();
               }}
-              className={`mt-1 w-full rounded-xl px-3 py-2.5 flex items-center gap-2.5 text-sm font-semibold transition-colors whitespace-nowrap ${
+              className={`mt-1 w-full rounded-xl px-3 py-2 flex items-center gap-2.5 text-sm font-semibold transition-all duration-150 whitespace-nowrap cursor-pointer ${
                 isTeacherView
-                  ? 'bg-indigo-soft text-indigo-math'
-                  : 'text-ink-muted hover:bg-surface-muted/70 hover:text-ink'
+                  ? 'glass-nav-indigo text-indigo-math'
+                  : 'text-ink-muted hover:bg-white/65 hover:text-ink'
               }`}
             >
               <GraduationCap className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -177,10 +177,10 @@ export function TopicSidebar({
               onOpenAdmin();
               onClose();
             }}
-            className={`mt-1 w-full rounded-xl px-3 py-2.5 flex items-center gap-2.5 text-sm font-semibold transition-colors whitespace-nowrap ${
+            className={`mt-1 w-full rounded-xl px-3 py-2 flex items-center gap-2.5 text-sm font-semibold transition-all duration-150 whitespace-nowrap cursor-pointer ${
               isAdminView
-                ? 'bg-accent-soft text-accent'
-                : 'text-ink-muted hover:bg-surface-muted/70 hover:text-ink'
+                ? 'glass-nav-accent text-accent'
+                : 'text-ink-muted hover:bg-white/65 hover:text-ink'
             }`}
           >
             <Shield className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -216,7 +216,7 @@ export function TopicSidebar({
                 open={shouldOpen}
                 className="group rounded-lg"
               >
-                <summary className="list-none cursor-pointer flex items-center justify-between px-3 py-2 rounded-lg text-[13px] font-semibold text-ink/85 hover:bg-surface-muted/70 group-open:bg-surface-muted/70 transition-colors select-none">
+                <summary className="list-none cursor-pointer flex items-center justify-between px-3 py-1.5 rounded-lg text-[13px] font-semibold text-ink/85 hover:bg-white/60 group-open:bg-white/55 transition-colors select-none">
                   <span className="truncate pr-2">{group.name}</span>
                   <span className="flex items-center gap-1 text-[11px] font-mono tabular-nums text-ink-subtle shrink-0">
                     {group.items.length}
@@ -224,7 +224,7 @@ export function TopicSidebar({
                   </span>
                 </summary>
 
-                <div className="pl-3 pr-1 py-1 space-y-0.5">
+                <div className="pl-2.5 pr-0.5 py-1 space-y-0.5">
                   {itemsToShow.map((item) => {
                     const isSelected =
                       !isSpecialView &&
@@ -239,10 +239,10 @@ export function TopicSidebar({
                           onSelectTopic(group.name, item);
                           onClose();
                         }}
-                        className={`w-full text-left rounded-lg px-3 py-1.5 text-xs leading-snug flex items-center justify-between gap-2 transition-colors ${
+                        className={`w-full text-left rounded-lg px-2.5 py-1.5 text-xs leading-snug flex items-center justify-between gap-2 transition-all duration-150 cursor-pointer ${
                           isSelected
-                            ? 'bg-accent-soft text-accent font-semibold'
-                            : 'text-ink-muted hover:bg-white hover:text-accent'
+                            ? 'glass-nav-accent text-accent font-semibold'
+                            : 'text-ink-muted hover:bg-white/75 hover:text-ink'
                         }`}
                       >
                         <span className="truncate">{item}</span>
@@ -261,15 +261,15 @@ export function TopicSidebar({
           })}
         </nav>
 
-        <div className="mt-4 pt-4 border-t border-border space-y-2.5">
-          <div className="bg-white border border-border rounded-2xl p-3.5">
-            <div className="flex items-center gap-2 text-accent mb-1.5">
-              <BookOpen className="w-4 h-4" aria-hidden="true" />
+        <div className="mt-3 pt-3 border-t border-border/70 space-y-2">
+          <div className="glass-panel-subtle rounded-2xl p-3">
+            <div className="flex items-center gap-2 text-accent mb-1">
+              <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
               <strong className="text-xs font-display font-bold text-ink">
                 Mathe-Moment?
               </strong>
             </div>
-            <p className="text-[11px] leading-relaxed text-ink-muted mb-2.5">
+            <p className="text-[11px] leading-relaxed text-ink-muted mb-2">
               Schau in die Formelsammlung oder hol dir in jeder Aufgabe einen Tipp.
             </p>
             <button
@@ -278,7 +278,7 @@ export function TopicSidebar({
                 onOpenFormulas();
                 onClose();
               }}
-              className="text-xs font-semibold text-accent hover:text-accent-hover transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+              className="text-xs font-semibold text-accent hover:text-accent-hover transition-colors inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
             >
               Formeln ansehen <span aria-hidden="true">↗</span>
             </button>
@@ -290,7 +290,7 @@ export function TopicSidebar({
               onOpenAuth();
               onClose();
             }}
-            className="w-full px-3 py-2 rounded-xl text-xs font-medium text-ink-muted hover:text-ink hover:bg-surface-muted/60 transition-colors flex items-center gap-2 whitespace-nowrap"
+            className="w-full px-3 py-2 rounded-xl text-xs font-medium text-ink-muted hover:text-ink hover:bg-white/65 transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer"
           >
             <UserCog className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span className="truncate">

@@ -140,7 +140,7 @@ export function StudentClassesView({
 
   if (!isAuthenticated || !user) {
     return (
-      <section className="bg-white border border-border rounded-2xl p-8 text-center space-y-3">
+      <section className="atelier-card rounded-[22px] p-8 text-center space-y-3">
         <Users className="w-7 h-7 text-indigo-math mx-auto" aria-hidden="true" />
         <h2 className="font-display font-bold text-lg text-ink">Anmeldung erforderlich</h2>
         <p className="text-sm text-ink-muted max-w-md mx-auto">
@@ -151,14 +151,14 @@ export function StudentClassesView({
           <button
             type="button"
             onClick={onOpenAuth}
-            className="h-10 px-4 rounded-xl bg-ink text-white text-xs font-semibold"
+            className="h-10 px-4 rounded-xl bg-ink text-white hover:bg-ink/90 text-xs font-semibold transition-colors whitespace-nowrap"
           >
             Jetzt anmelden
           </button>
           <button
             type="button"
             onClick={onBackHome}
-            className="h-10 px-4 rounded-xl border border-border text-xs font-semibold text-ink-muted"
+            className="h-10 px-4 rounded-xl glass-control text-xs font-semibold text-ink-muted hover:text-ink transition-colors whitespace-nowrap"
           >
             Zur Übersicht
           </button>
@@ -263,7 +263,7 @@ export function StudentClassesView({
             onDataChanged();
             onNotify('Klassen aktualisiert.');
           }}
-          className="h-10 px-3.5 rounded-xl border border-border bg-white hover:bg-surface-muted/60 text-xs font-semibold text-ink inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+          className="h-10 px-3.5 rounded-xl glass-control text-xs font-semibold text-ink inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors"
         >
           <RefreshCw
             className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
@@ -295,7 +295,7 @@ export function StudentClassesView({
 
       {/* Pending Invitations */}
       {invites.length > 0 && (
-        <section className="bg-accent-soft/60 border border-accent/25 rounded-2xl p-5 space-y-3">
+        <section className="glass-panel-subtle border-accent/25 rounded-[22px] p-5 space-y-3">
           <div className="flex items-center gap-2 text-accent">
             <Mail className="w-4 h-4" aria-hidden="true" />
             <h2 className="font-display font-bold text-base text-ink">
@@ -308,7 +308,7 @@ export function StudentClassesView({
               return (
                 <div
                   key={inv.id}
-                  className="bg-white border border-border rounded-xl p-4 flex flex-wrap items-center justify-between gap-3"
+                  className="atelier-card rounded-xl p-4 flex flex-wrap items-center justify-between gap-3"
                 >
                   <div>
                     <strong className="font-display font-bold text-sm text-ink block">
@@ -332,7 +332,7 @@ export function StudentClassesView({
                       type="button"
                       disabled={busy}
                       onClick={() => void handleDecline(inv)}
-                      className="h-9 px-3 rounded-xl border border-border bg-white hover:bg-surface-muted disabled:opacity-60 text-xs font-medium text-ink-muted"
+                      className="h-9 px-3 rounded-xl glass-control disabled:opacity-60 text-xs font-medium text-ink-muted hover:text-ink transition-colors whitespace-nowrap"
                     >
                       Ablehnen
                     </button>
@@ -346,7 +346,7 @@ export function StudentClassesView({
 
       {/* Open Class Tests (Highlighted) */}
       {openUnsubmitted.length > 0 && (
-        <section className="bg-white border border-indigo-math/25 rounded-2xl p-5 space-y-3">
+        <section className="atelier-card border-indigo-math/25 rounded-[22px] p-5 space-y-3">
           <div className="flex items-center gap-2">
             <ClipboardCheck className="w-4 h-4 text-indigo-math" aria-hidden="true" />
             <h2 className="font-display font-bold text-base text-ink">
@@ -400,11 +400,11 @@ export function StudentClassesView({
         </h2>
 
         {loading && classes.length === 0 ? (
-          <div className="bg-white border border-border rounded-2xl p-8 text-center text-xs text-ink-subtle">
+          <div className="atelier-card rounded-[22px] p-8 text-center text-xs text-ink-subtle">
             Klassen werden geladen …
           </div>
         ) : classes.length === 0 ? (
-          <div className="bg-white border border-border rounded-2xl p-8 text-center space-y-2">
+          <div className="atelier-card rounded-[22px] p-8 text-center space-y-2">
             <GraduationCap className="w-6 h-6 text-indigo-math mx-auto" aria-hidden="true" />
             <p className="text-sm font-semibold text-ink">Du bist noch in keiner Klasse</p>
             <p className="text-xs text-ink-muted max-w-md mx-auto">
@@ -421,7 +421,7 @@ export function StudentClassesView({
               return (
                 <article
                   key={cls.id}
-                  className="bg-white border border-border rounded-2xl p-5 space-y-4"
+                  className="atelier-card rounded-[22px] p-5 space-y-4"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
@@ -453,7 +453,7 @@ export function StudentClassesView({
                       <button
                         type="button"
                         onClick={() => setConfirmLeaveId(cls.id)}
-                        className="h-8 px-3 rounded-lg border border-border text-xs font-medium text-ink-muted hover:text-coral-err hover:border-red-200 inline-flex items-center gap-1.5 whitespace-nowrap"
+                        className="h-8 px-3 rounded-lg glass-control text-xs font-medium text-ink-muted hover:text-coral-err hover:border-red-200 inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                       >
                         <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Verlassen</span>
@@ -530,7 +530,7 @@ export function StudentClassesView({
 
       {/* Summary of completed tests if any */}
       {completedTests.length > 0 && (
-        <section className="bg-white border border-border rounded-2xl p-5 space-y-3">
+        <section className="atelier-card rounded-[22px] p-5 space-y-3">
           <h2 className="font-display font-bold text-base text-ink">
             Deine abgeschlossenen Klassentests ({completedTests.length})
           </h2>
@@ -554,7 +554,7 @@ export function StudentClassesView({
                   <button
                     type="button"
                     onClick={() => setActiveTest(t)}
-                    className="h-8 px-3 rounded-lg border border-border hover:bg-surface-muted text-xs font-semibold text-ink whitespace-nowrap"
+                    className="h-8 px-3 rounded-lg glass-control text-xs font-semibold text-ink whitespace-nowrap transition-colors"
                   >
                     Note {sub.grade} · Lösungen ansehen
                   </button>

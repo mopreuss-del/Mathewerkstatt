@@ -18,25 +18,26 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
-  Send,
   Shield,
   Trash2,
   Trophy,
   UserMinus,
-  UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import {catalog, getQuestions, questionCount, slug} from '../data/catalog';
 import {useAuth} from '../context/AuthContext';
+import {cloudListAllStudents, cloudTeacherCreateStudent} from '../utils/cloudAccounts';
 import {
   GRADE_LABELS,
+  cloudAddStudentsToClass,
   cloudCancelClassInvite,
   cloudCreateClassTest,
   cloudCreateClassroom,
   cloudDeleteClassTest,
   cloudDeleteClassroom,
   cloudDeleteTestSubmission,
+  cloudInviteStudentByAccount,
   cloudInviteStudentToClass,
   cloudListClassInvitesForTeacher,
   cloudListClassTests,
@@ -47,6 +48,14 @@ import {
   cloudSetClassTestStatus,
   cloudUpdateClassroom,
 } from '../utils/cloudClasses';
+import {GlassSegmentedControl} from './GlassSegmentedControl';
+import {
+  ClassStudentInvitePanel,
+  CreateClassWizard,
+  CreatedCredentialsBanner,
+  type CreatedStudentCredential,
+  type PendingNewStudentDraft,
+} from './TeacherStudentTools';
 import type {
   AdminUserDetail,
   ClassInvite,
@@ -161,10 +170,14 @@ export function TeacherPanelView({
   const [loading, setLoading] = useState(true);
   const [panelError, setPanelError] = useState<string | null>(null);
 
+  // All registered students directory (visible to teachers & admins for inviting)
+  const [allStudents, setAllStudents] = useState<AdminUserDetail[]>([]);
+  const [loadingStudents, setLoadingStudents] = useState(false);
+  const [studentsError, setStudentsError] = useState<string | null>(null);
+  const [createdCredentials, setCreatedCredentials] = useState<CreatedStudentCredential[]>([]);
+
   // Create class state
   const [createClassOpen, setCreateClassOpen] = useState(false);
-  const [newClassName, setNewClassName] = useState('');
-  const [newClassDesc, setNewClassDesc] = useState('');
   const [createClassBusy, setCreateClassBusy] = useState(false);
 
   // Edit class state
@@ -176,8 +189,7 @@ export function TeacherPanelView({
   const [confirmDeleteClassId, setConfirmDeleteClassId] = useState<string | null>(null);
 
   // Invite student state
-  const [inviteQuery, setInviteQuery] = useState('');
-  const [inviteBusy, setInviteBusy] = useState(false);
+  const [busyStudentIds, setBusyStudentIds] = useState<Record<string, boolean>>({});
   const [confirmRemoveMemberUid, setConfirmRemoveMemberUid] = useState<string | null>(null);
   const [showDeclinedInvites, setShowDeclinedInvites] = useState(false);
 
@@ -269,9 +281,26 @@ export function TeacherPanelView({
     setLoading(false);
   }, [user, canAccess, isAdmin, showAllClassesAsAdmin]);
 
+  const loadAllStudents = useCallback(async () => {
+    if (!user || !canAccess) return;
+    setLoadingStudents(true);
+    setStudentsError(null);
+    const res = await cloudListAllStudents();
+    setLoadingStudents(false);
+    if (!res.ok) {
+      setStudentsError(res.error);
+      return;
+    }
+    setAllStudents(res.students);
+  }, [user, canAccess]);
+
   useEffect(() => {
     void loadClassesAndInvites();
   }, [loadClassesAndInvites]);
+
+  useEffect(() => {
+    void loadAllStudents();
+  }, [loadAllStudents]);
 
   useEffect(() => {
     if (tab === 'analytics' && analyticsScope === 'all_users' && isAdmin && allPlatformUsers.length === 0) {
@@ -527,7 +556,7 @@ export function TeacherPanelView({
 
   if (!user || !canAccess) {
     return (
-      <section className="bg-white border border-border rounded-2xl p-8 text-center space-y-3">
+      <section className="atelier-card rounded-[22px] p-8 text-center space-y-3">
         <GraduationCap className="w-7 h-7 text-indigo-math mx-auto" aria-hidden="true" />
         <h2 className="font-display font-bold text-lg text-ink">Lehrer-Zugriff erforderlich</h2>
         <p className="text-sm text-ink-muted">
@@ -546,28 +575,149 @@ export function TeacherPanelView({
 
   // === Handlers ===
 
-  const handleCreateClass = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleCreateClass = async (payload: {
+    name: string;
+    description: string;
+    inviteStudentIds: string[];
+    newStudents: PendingNewStudentDraft[];
+  }) => {
     setPanelError(null);
     setCreateClassBusy(true);
     const res = await cloudCreateClassroom({
       teacherUid: user.id,
       teacherName: user.displayName,
-      name: newClassName,
-      description: newClassDesc,
+      name: payload.name,
+      description: payload.description,
     });
-    setCreateClassBusy(false);
     if (!res.ok) {
+      setCreateClassBusy(false);
       setPanelError(res.error);
       return;
     }
-    setClasses((prev) => [res.classroom, ...prev]);
-    setTestsByClass((prev) => ({...prev, [res.classroom.id]: []}));
-    setSelectedClassId(res.classroom.id);
-    setNewClassName('');
-    setNewClassDesc('');
+
+    let createdClass = res.classroom;
+    const sentInvites: ClassInvite[] = [];
+    const createdAccounts: AdminUserDetail[] = [];
+    const newCreds: CreatedStudentCredential[] = [];
+    const directEnrollUids: string[] = [];
+    const partialErrors: string[] = [];
+
+    // 1) Send invitations to selected existing students
+    if (payload.inviteStudentIds.length > 0) {
+      const studentLookup = new Map(allStudents.map((s) => [s.id, s]));
+      for (const uid of payload.inviteStudentIds) {
+        const student = studentLookup.get(uid);
+        if (!student) continue;
+        const invRes = await cloudInviteStudentByAccount(createdClass, student);
+        if (invRes.ok) {
+          sentInvites.push(invRes.invite);
+        } else {
+          partialErrors.push(`Einladung @${student.username}: ${invRes.error}`);
+        }
+      }
+    }
+
+    // 2) Create any queued brand-new student accounts
+    for (const draft of payload.newStudents) {
+      const accRes = await cloudTeacherCreateStudent(user.id, user.username, user.role, {
+        username: draft.username,
+        displayName: draft.displayName,
+        password: draft.password,
+        email: draft.email || undefined,
+      });
+      if (!accRes.ok) {
+        partialErrors.push(`Neues Konto @${draft.username}: ${accRes.error}`);
+        continue;
+      }
+      createdAccounts.push(accRes.account);
+      if (draft.enrollDirectly) {
+        directEnrollUids.push(accRes.account.id);
+        newCreds.push({
+          className: createdClass.name,
+          displayName: accRes.account.displayName,
+          username: accRes.account.username,
+          loginIdentifier: draft.email || accRes.account.username,
+          password: draft.password,
+          enrollmentMode: 'direct',
+        });
+      } else {
+        const invRes = await cloudInviteStudentByAccount(createdClass, accRes.account);
+        if (invRes.ok) {
+          sentInvites.push(invRes.invite);
+        } else {
+          partialErrors.push(`Einladung @${accRes.account.username}: ${invRes.error}`);
+        }
+        newCreds.push({
+          className: createdClass.name,
+          displayName: accRes.account.displayName,
+          username: accRes.account.username,
+          loginIdentifier: draft.email || accRes.account.username,
+          password: draft.password,
+          enrollmentMode: 'invited',
+        });
+      }
+    }
+
+    // 3) Directly enroll newly created student accounts where requested
+    if (directEnrollUids.length > 0) {
+      const enrollRes = await cloudAddStudentsToClass(createdClass, directEnrollUids);
+      if (enrollRes.ok) {
+        createdClass = enrollRes.classroom;
+      } else {
+        partialErrors.push(`Direktaufnahme: ${enrollRes.error}`);
+      }
+    }
+
+    setCreateClassBusy(false);
+
+    setClasses((prev) => [createdClass, ...prev]);
+    setTestsByClass((prev) => ({...prev, [createdClass.id]: []}));
+    if (sentInvites.length > 0) {
+      const sentIds = new Set(sentInvites.map((i) => i.id));
+      setInvites((prev) => [...sentInvites, ...prev.filter((i) => !sentIds.has(i.id))]);
+    }
+    if (createdAccounts.length > 0) {
+      setAllStudents((prev) =>
+        [...prev, ...createdAccounts].sort((a, b) => a.displayName.localeCompare(b.displayName, 'de')),
+      );
+      setMemberMap((prev) => {
+        const next = {...prev};
+        for (const acc of createdAccounts) {
+          if (createdClass.memberUids.includes(acc.id)) {
+            next[acc.id] = acc;
+          }
+        }
+        return next;
+      });
+    }
+    if (newCreds.length > 0) {
+      setCreatedCredentials((prev) => [...newCreds, ...prev]);
+    }
+    setSelectedClassId(createdClass.id);
     setCreateClassOpen(false);
-    onNotify(`Klasse „${res.classroom.name}“ erstellt.`);
+
+    if (partialErrors.length > 0) {
+      setPanelError(
+        `Klasse „${createdClass.name}“ wurde erstellt, aber es gab Hinweise: ${partialErrors.join(' · ')}`,
+      );
+    }
+
+    const summaryParts: string[] = [];
+    if (sentInvites.length > 0) {
+      summaryParts.push(
+        `${sentInvites.length} ${sentInvites.length === 1 ? 'Einladung' : 'Einladungen'}`,
+      );
+    }
+    if (createdAccounts.length > 0) {
+      summaryParts.push(
+        `${createdAccounts.length} ${createdAccounts.length === 1 ? 'neues Konto' : 'neue Konten'}`,
+      );
+    }
+    onNotify(
+      summaryParts.length > 0
+        ? `Klasse „${createdClass.name}“ erstellt (${summaryParts.join(', ')}).`
+        : `Klasse „${createdClass.name}“ erstellt.`,
+    );
   };
 
   const handleSaveClassEdit = async (e: React.FormEvent) => {
@@ -612,35 +762,115 @@ export function TeacherPanelView({
     onNotify(`Klasse „${cls.name}“ gelöscht.`);
   };
 
-  const handleInviteStudent = async (e: React.FormEvent, overrideName?: string) => {
-    e.preventDefault();
+  const handleInviteStudentAccount = async (student: AdminUserDetail) => {
     if (!selectedClass) return;
-    const raw = (overrideName ?? inviteQuery).trim();
-    if (!raw) {
-      setPanelError('Bitte gib einen Benutzernamen oder Anzeigenamen ein.');
-      return;
-    }
     setPanelError(null);
-    setInviteBusy(true);
-    const res = await cloudInviteStudentToClass(selectedClass, raw);
-    setInviteBusy(false);
+    setBusyStudentIds((prev) => ({...prev, [student.id]: true}));
+    const res = await cloudInviteStudentByAccount(selectedClass, student);
+    setBusyStudentIds((prev) => ({...prev, [student.id]: false}));
     if (!res.ok) {
       setPanelError(res.error);
       return;
     }
-    setInvites((prev) => {
-      const filtered = prev.filter((i) => i.id !== res.invite.id);
-      return [res.invite, ...filtered];
-    });
-    if (!overrideName) setInviteQuery('');
+    setInvites((prev) => [res.invite, ...prev.filter((i) => i.id !== res.invite.id)]);
     onNotify(
       `Einladung an ${res.invite.studentDisplayName} (@${res.invite.studentUsername}) gesendet.`,
     );
   };
 
+  const handleInviteByExactName = async (rawName: string) => {
+    if (!selectedClass) return;
+    const raw = rawName.trim();
+    if (!raw) {
+      setPanelError('Bitte gib einen Benutzernamen oder Anzeigenamen ein.');
+      return;
+    }
+    setPanelError(null);
+    const res = await cloudInviteStudentToClass(selectedClass, raw);
+    if (!res.ok) {
+      setPanelError(res.error);
+      return;
+    }
+    setInvites((prev) => [res.invite, ...prev.filter((i) => i.id !== res.invite.id)]);
+    onNotify(
+      `Einladung an ${res.invite.studentDisplayName} (@${res.invite.studentUsername}) gesendet.`,
+    );
+  };
+
+  const handleCreateInlineStudent = async (payload: {
+    displayName: string;
+    username: string;
+    password: string;
+    email: string;
+    enrollDirectly: boolean;
+  }): Promise<boolean> => {
+    if (!selectedClass) return false;
+    setPanelError(null);
+    const accRes = await cloudTeacherCreateStudent(user.id, user.username, user.role, {
+      username: payload.username,
+      displayName: payload.displayName,
+      password: payload.password,
+      email: payload.email || undefined,
+    });
+    if (!accRes.ok) {
+      setPanelError(accRes.error);
+      return false;
+    }
+
+    const account = accRes.account;
+    setAllStudents((prev) =>
+      [...prev, account].sort((a, b) => a.displayName.localeCompare(b.displayName, 'de')),
+    );
+
+    let mode: 'direct' | 'invited' = payload.enrollDirectly ? 'direct' : 'invited';
+    if (payload.enrollDirectly) {
+      const enrollRes = await cloudAddStudentsToClass(selectedClass, [account.id]);
+      if (enrollRes.ok) {
+        setClasses((prev) =>
+          prev.map((c) => (c.id === selectedClass.id ? enrollRes.classroom : c)),
+        );
+        setMemberMap((prev) => ({...prev, [account.id]: account}));
+      } else {
+        setPanelError(
+          `Konto @${account.username} wurde erstellt, aber Direktaufnahme fehlgeschlagen: ${enrollRes.error}`,
+        );
+      }
+    } else {
+      const invRes = await cloudInviteStudentByAccount(selectedClass, account);
+      if (invRes.ok) {
+        setInvites((prev) => [invRes.invite, ...prev.filter((i) => i.id !== invRes.invite.id)]);
+      } else {
+        setPanelError(
+          `Konto @${account.username} wurde erstellt, aber Einladung fehlgeschlagen: ${invRes.error}`,
+        );
+      }
+      mode = 'invited';
+    }
+
+    setCreatedCredentials((prev) => [
+      {
+        className: selectedClass.name,
+        displayName: account.displayName,
+        username: account.username,
+        loginIdentifier: payload.email || account.username,
+        password: payload.password,
+        enrollmentMode: mode,
+      },
+      ...prev,
+    ]);
+    onNotify(
+      mode === 'direct'
+        ? `Konto ${account.displayName} (@${account.username}) erstellt und direkt in „${selectedClass.name}“ aufgenommen.`
+        : `Konto ${account.displayName} (@${account.username}) erstellt und eingeladen.`,
+    );
+    return true;
+  };
+
   const handleCancelInvite = async (inv: ClassInvite) => {
     setPanelError(null);
+    setBusyStudentIds((prev) => ({...prev, [inv.studentUid]: true}));
     const res = await cloudCancelClassInvite(inv.id);
+    setBusyStudentIds((prev) => ({...prev, [inv.studentUid]: false}));
     if (!res.ok) {
       setPanelError(res.error);
       return;
@@ -838,12 +1068,13 @@ export function TeacherPanelView({
             type="button"
             onClick={() => {
               void loadClassesAndInvites();
+              void loadAllStudents();
               if (selectedTest) {
                 void loadSubmissionsForTest(selectedTest.classId, selectedTest.id);
               }
               onNotify('Daten aktualisiert.');
             }}
-            className="h-10 px-3.5 rounded-xl border border-border bg-white hover:bg-surface-muted/60 text-xs font-semibold text-ink inline-flex items-center gap-2 whitespace-nowrap transition-colors"
+            className="h-10 px-3.5 rounded-xl glass-control text-xs font-semibold text-ink inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
@@ -856,7 +1087,7 @@ export function TeacherPanelView({
 
       {/* 4 Overview KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <article className="bg-white border border-border rounded-2xl p-4">
+        <article className="atelier-card rounded-[20px] p-4">
           <span className="text-[11px] font-medium text-ink-subtle block mb-1">
             {isAdmin && showAllClassesAsAdmin ? 'Alle Klassen' : 'Meine Klassen'}
           </span>
@@ -868,7 +1099,7 @@ export function TeacherPanelView({
           </span>
         </article>
 
-        <article className="bg-white border border-border rounded-2xl p-4">
+        <article className="atelier-card rounded-[20px] p-4">
           <span className="text-[11px] font-medium text-ink-subtle block mb-1">
             Schüler in Klassen
           </span>
@@ -880,7 +1111,7 @@ export function TeacherPanelView({
           </span>
         </article>
 
-        <article className="bg-white border border-border rounded-2xl p-4">
+        <article className="atelier-card rounded-[20px] p-4">
           <span className="text-[11px] font-medium text-ink-subtle block mb-1">
             Offene Einladungen
           </span>
@@ -890,7 +1121,7 @@ export function TeacherPanelView({
           <span className="text-[11px] text-ink-muted mt-1 block">Warten auf Annahme</span>
         </article>
 
-        <article className="bg-white border border-border rounded-2xl p-4">
+        <article className="atelier-card rounded-[20px] p-4">
           <span className="text-[11px] font-medium text-ink-subtle block mb-1">
             Aktive Klassentests
           </span>
@@ -905,56 +1136,35 @@ export function TeacherPanelView({
 
       {/* Navigation Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1 p-1 bg-surface-muted border border-border rounded-xl">
-          <button
-            type="button"
-            onClick={() => setTab('classes')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
-              tab === 'classes'
-                ? 'bg-white text-ink shadow-xs'
-                : 'text-ink-muted hover:text-ink'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Klassen & Einladungen</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('tests')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
-              tab === 'tests'
-                ? 'bg-white text-ink shadow-xs'
-                : 'text-ink-muted hover:text-ink'
-            }`}
-          >
-            <ClipboardCheck className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Klassentests</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('analytics')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
-              tab === 'analytics'
-                ? 'bg-white text-ink shadow-xs'
-                : 'text-ink-muted hover:text-ink'
-            }`}
-          >
-            <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Klassen-Analyse</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('catalog')}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
-              tab === 'catalog'
-                ? 'bg-white text-ink shadow-xs'
-                : 'text-ink-muted hover:text-ink'
-            }`}
-          >
-            <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Themenkatalog</span>
-          </button>
-        </div>
+        <GlassSegmentedControl
+          ariaLabel="Lehrerbereich-Ansicht"
+          size="md"
+          tone="light"
+          value={tab}
+          onChange={(next) => setTab(next)}
+          options={[
+            {
+              value: 'classes',
+              label: 'Klassen & Einladungen',
+              icon: <Users className="w-3.5 h-3.5" aria-hidden="true" />,
+            },
+            {
+              value: 'tests',
+              label: 'Klassentests',
+              icon: <ClipboardCheck className="w-3.5 h-3.5" aria-hidden="true" />,
+            },
+            {
+              value: 'analytics',
+              label: 'Klassen-Analyse',
+              icon: <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />,
+            },
+            {
+              value: 'catalog',
+              label: 'Themenkatalog',
+              icon: <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />,
+            },
+          ]}
+        />
 
         {isAdmin && (tab === 'classes' || tab === 'tests') && (
           <label className="inline-flex items-center gap-2 text-xs text-ink-muted cursor-pointer select-none">
@@ -993,7 +1203,7 @@ export function TeacherPanelView({
       {tab === 'classes' && (
         <div className="space-y-5">
           {/* Class selector bar + Create button */}
-          <section className="bg-white border border-border rounded-2xl p-5 space-y-4">
+          <section className="atelier-card rounded-[22px] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-display font-bold text-base text-ink">Deine Klassen</h2>
@@ -1012,66 +1222,15 @@ export function TeacherPanelView({
             </div>
 
             {createClassOpen && (
-              <form
+              <CreateClassWizard
+                allStudents={allStudents}
+                loadingStudents={loadingStudents}
+                studentsError={studentsError}
+                onReloadStudents={() => void loadAllStudents()}
+                busy={createClassBusy}
+                onCancel={() => setCreateClassOpen(false)}
                 onSubmit={handleCreateClass}
-                className="bg-canvas border border-border rounded-xl p-4 space-y-3"
-              >
-                <div className="flex items-center justify-between">
-                  <h3 className="font-display font-bold text-sm text-ink">Neue Klasse anlegen</h3>
-                  <button
-                    type="button"
-                    onClick={() => setCreateClassOpen(false)}
-                    className="text-xs text-ink-muted hover:text-ink"
-                  >
-                    Abbrechen
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label
-                      htmlFor="newClassName"
-                      className="block text-[11px] font-medium text-ink-muted mb-1"
-                    >
-                      Klassenname *
-                    </label>
-                    <input
-                      id="newClassName"
-                      type="text"
-                      maxLength={60}
-                      value={newClassName}
-                      onChange={(e) => setNewClassName(e.target.value)}
-                      placeholder="z. B. Klasse 7a · Mathematik"
-                      className="w-full h-10 rounded-xl border border-border bg-white px-3 text-xs text-ink focus:outline-none focus:border-accent"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="newClassDesc"
-                      className="block text-[11px] font-medium text-ink-muted mb-1"
-                    >
-                      Beschreibung (optional)
-                    </label>
-                    <input
-                      id="newClassDesc"
-                      type="text"
-                      maxLength={200}
-                      value={newClassDesc}
-                      onChange={(e) => setNewClassDesc(e.target.value)}
-                      placeholder="z. B. Schuljahr 2026/27 · Schwerpunkt Bruchrechnung"
-                      className="w-full h-10 rounded-xl border border-border bg-white px-3 text-xs text-ink focus:outline-none focus:border-accent"
-                    />
-                  </div>
-                </div>
-                <div className="flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={createClassBusy}
-                    className="h-9 px-4 rounded-xl bg-accent text-white hover:bg-accent-hover disabled:opacity-60 text-xs font-semibold"
-                  >
-                    {createClassBusy ? 'Erstellt …' : 'Klasse erstellen'}
-                  </button>
-                </div>
-              </form>
+              />
             )}
 
             {loading && classes.length === 0 ? (
@@ -1133,11 +1292,18 @@ export function TeacherPanelView({
             )}
           </section>
 
+          {/* Newly created student account credentials banner */}
+          <CreatedCredentialsBanner
+            credentials={createdCredentials}
+            onDismiss={() => setCreatedCredentials([])}
+            onNotify={onNotify}
+          />
+
           {/* Active class details, invitations & roster */}
           {selectedClass && (
             <div className="space-y-5">
               {/* Class header + edit notice */}
-              <section className="bg-white border border-border rounded-2xl p-5 space-y-4">
+              <section className="atelier-card rounded-[22px] p-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
                   <div className="min-w-0">
                     <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase block mb-1">
@@ -1277,38 +1443,20 @@ export function TeacherPanelView({
                   </form>
                 )}
 
-                {/* Invite student form */}
-                <form onSubmit={handleInviteStudent} className="space-y-2.5">
-                  <label
-                    htmlFor="inviteStudentInput"
-                    className="font-display font-bold text-sm text-ink inline-flex items-center gap-1.5"
-                  >
-                    <UserPlus className="w-4 h-4 text-accent" aria-hidden="true" />
-                    <span>Schüler in „{selectedClass.name}“ einladen</span>
-                  </label>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      id="inviteStudentInput"
-                      type="text"
-                      value={inviteQuery}
-                      onChange={(e) => setInviteQuery(e.target.value)}
-                      placeholder="Genauen Benutzernamen oder Anzeigenamen eingeben (z. B. @lena oder Lena M.) …"
-                      className="flex-1 h-10 rounded-xl border border-border bg-canvas px-3.5 text-xs text-ink focus:outline-none focus:border-accent focus:bg-white"
-                    />
-                    <button
-                      type="submit"
-                      disabled={inviteBusy}
-                      className="h-10 px-4 rounded-xl bg-accent text-white hover:bg-accent-hover disabled:opacity-60 text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
-                    >
-                      <Send className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>{inviteBusy ? 'Lädt ein …' : 'Einladen'}</span>
-                    </button>
-                  </div>
-                  <p className="text-[11px] text-ink-subtle">
-                    Eingeladene Lernende sehen die Einladung direkt auf ihrer Startseite und unter
-                    „Meine Klassen“ und können sie mit einem Klick annehmen.
-                  </p>
-                </form>
+                {/* Full student directory invite + inline new student account creator */}
+                <ClassStudentInvitePanel
+                  classroom={selectedClass}
+                  classInvites={invites.filter((i) => i.classId === selectedClass.id)}
+                  allStudents={allStudents}
+                  loadingStudents={loadingStudents}
+                  studentsError={studentsError}
+                  onReloadStudents={() => void loadAllStudents()}
+                  busyStudentIds={busyStudentIds}
+                  onInviteAccount={handleInviteStudentAccount}
+                  onInviteByExactName={handleInviteByExactName}
+                  onCancelInvite={handleCancelInvite}
+                  onCreateStudent={handleCreateInlineStudent}
+                />
 
                 {/* Pending invitations */}
                 {selectedClassPendingInvites.length > 0 && (
@@ -1371,7 +1519,7 @@ export function TeacherPanelView({
                             <div className="flex items-center gap-3 shrink-0">
                               <button
                                 type="button"
-                                onClick={(e) => void handleInviteStudent(e, inv.studentUsername)}
+                                onClick={() => void handleInviteByExactName(inv.studentUsername)}
                                 className="text-[11px] font-semibold text-accent hover:text-accent-hover"
                               >
                                 Erneut einladen
@@ -1393,7 +1541,7 @@ export function TeacherPanelView({
               </section>
 
               {/* Roster table */}
-              <section className="bg-white border border-border rounded-2xl p-5 space-y-4">
+              <section className="atelier-card rounded-[22px] p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="font-display font-bold text-base text-ink">
@@ -1512,7 +1660,7 @@ export function TeacherPanelView({
       {tab === 'tests' && (
         <div className="space-y-5">
           {classes.length === 0 ? (
-            <section className="bg-white border border-border rounded-2xl p-8 text-center space-y-3">
+            <section className="atelier-card rounded-[22px] p-8 text-center space-y-3">
               <ClipboardCheck className="w-6 h-6 text-indigo-math mx-auto" aria-hidden="true" />
               <p className="text-sm font-semibold text-ink">Erstelle zuerst eine Klasse</p>
               <p className="text-xs text-ink-muted">
@@ -1531,7 +1679,7 @@ export function TeacherPanelView({
             </section>
           ) : (
             <>
-              <section className="bg-white border border-border rounded-2xl p-5 space-y-4">
+              <section className="atelier-card rounded-[22px] p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2.5">
                     <label
@@ -1884,7 +2032,7 @@ export function TeacherPanelView({
 
               {/* Selected test results & per-question analysis */}
               {selectedTest && selectedTestStats && (
-                <section className="bg-white border border-border rounded-2xl p-5 space-y-5">
+                <section className="atelier-card rounded-[22px] p-5 space-y-5">
                   <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
                     <div>
                       <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase block mb-1">
@@ -2102,7 +2250,7 @@ export function TeacherPanelView({
       {/* TAB 3: CLASS ANALYTICS */}
       {tab === 'analytics' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3 bg-white border border-border rounded-2xl p-4">
+          <div className="flex flex-wrap items-center gap-3 glass-panel rounded-2xl p-4">
             <label htmlFor="analyticsScope" className="text-xs font-semibold text-ink-muted">
               Auswertungsbereich:
             </label>
@@ -2137,7 +2285,7 @@ export function TeacherPanelView({
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {/* Leaderboard */}
-            <section className="bg-white border border-border rounded-2xl p-5 space-y-4">
+            <section className="atelier-card rounded-[22px] p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="font-display font-bold text-base text-ink inline-flex items-center gap-2">
                   <Trophy className="w-4 h-4 text-accent" aria-hidden="true" />
@@ -2187,7 +2335,7 @@ export function TeacherPanelView({
             </section>
 
             {/* Mistake hotspots */}
-            <section className="bg-white border border-border rounded-2xl p-5 space-y-4">
+            <section className="atelier-card rounded-[22px] p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="font-display font-bold text-base text-ink inline-flex items-center gap-2">
                   <RotateCcw className="w-4 h-4 text-indigo-math" aria-hidden="true" />
@@ -2236,7 +2384,7 @@ export function TeacherPanelView({
             </section>
 
             {/* Category coverage */}
-            <section className="bg-white border border-border rounded-2xl p-5 space-y-4 lg:col-span-2">
+            <section className="atelier-card rounded-[22px] p-5 space-y-4 lg:col-span-2">
               <h2 className="font-display font-bold text-base text-ink">Themen-Abdeckung</h2>
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
@@ -2291,7 +2439,7 @@ export function TeacherPanelView({
 
       {/* TAB 4: TOPIC CATALOG */}
       {tab === 'catalog' && (
-        <section className="bg-white border border-border rounded-2xl p-5 space-y-4">
+        <section className="atelier-card rounded-[22px] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display font-bold text-base text-ink inline-flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-indigo-math" aria-hidden="true" />

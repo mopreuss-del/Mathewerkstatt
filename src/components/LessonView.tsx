@@ -25,6 +25,7 @@ import {MathVisual} from './MathVisual';
 import {ExamModeView} from './ExamModeView';
 import {TeamQuizView} from './TeamQuizView';
 import {ScratchpadPanel, type ScratchpadData} from './ScratchpadPanel';
+import {GlassSegmentedControl} from './GlassSegmentedControl';
 import type {LessonMode, QuestionAnswerState, TaskDifficulty} from '../types/math';
 
 interface LessonViewProps {
@@ -346,7 +347,7 @@ export function LessonView({
       <article
         key={`${category}-${item}-${difficulty}-${seed}-${idx}`}
         data-task-index={idx}
-        className="bg-white border border-border rounded-2xl overflow-hidden"
+        className="atelier-card rounded-[22px] overflow-hidden"
       >
         {/* Clean unboxed header (zero static pills) */}
         <div className="px-5 py-3.5 border-b border-border/70 flex items-center justify-between gap-3">
@@ -723,10 +724,10 @@ export function LessonView({
           type="button"
           onClick={handleBookmarkClick}
           aria-label={isBookmarked ? 'Thema aus Merkliste entfernen' : 'Thema merken'}
-          className={`w-10 h-10 rounded-xl border grid place-items-center shrink-0 transition-colors ${
+          className={`w-10 h-10 rounded-xl grid place-items-center shrink-0 transition-all cursor-pointer ${
             isBookmarked
-              ? 'bg-accent-soft border-accent/30 text-accent'
-              : 'bg-white border-border text-ink-muted hover:text-ink hover:border-border-strong'
+              ? 'glass-nav-accent text-accent'
+              : 'glass-control text-ink-muted hover:text-ink'
           }`}
         >
           <Star className={`w-4 h-4 ${isBookmarked ? 'fill-accent' : ''}`} />
@@ -734,7 +735,7 @@ export function LessonView({
       </header>
 
       {/* Unboxed Metadata + Mode Switcher + Formula Button */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-border">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-border/80">
         <div className="flex items-center gap-2 text-xs text-ink-muted">
           <span>ca. {Math.max(5, Math.round(total * 1.2))} min</span>
           <span aria-hidden="true">·</span>
@@ -748,42 +749,29 @@ export function LessonView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-1 p-1 bg-surface-muted border border-border rounded-xl">
-            <button
-              type="button"
-              onClick={() => setMode('practice')}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                mode === 'practice' ? 'bg-white text-ink shadow-xs' : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              Üben
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('exam')}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
-                mode === 'exam' ? 'bg-white text-ink shadow-xs' : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              <Clock className="w-3.5 h-3.5 text-indigo-math" aria-hidden="true" />
-              <span>Prüfung</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('teamquiz')}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
-                mode === 'teamquiz' ? 'bg-white text-ink shadow-xs' : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
-              <span>Teamquiz</span>
-            </button>
-          </div>
+          <GlassSegmentedControl<LessonMode>
+            ariaLabel="Lernmodus"
+            value={mode}
+            onChange={setMode}
+            options={[
+              {value: 'practice', label: 'Üben'},
+              {
+                value: 'exam',
+                label: 'Prüfung',
+                icon: <Clock className="w-3.5 h-3.5 text-indigo-math" aria-hidden="true" />,
+              },
+              {
+                value: 'teamquiz',
+                label: 'Teamquiz',
+                icon: <Users className="w-3.5 h-3.5 text-accent" aria-hidden="true" />,
+              },
+            ]}
+          />
 
           <button
             type="button"
             onClick={onOpenFormulas}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-soft text-indigo-math hover:bg-indigo-math/15 transition-colors px-3 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 rounded-xl glass-nav-indigo text-indigo-math hover:brightness-97 transition-all px-3 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Sigma className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Formeln</span>
@@ -804,68 +792,40 @@ export function LessonView({
 
       {mode === 'practice' && (
         <>
-          {/* Compact Practice Control Bar */}
+          {/* Compact Frosted Glass Practice Control Bar */}
           <div
             aria-label="Aufgabensteuerung"
-            className="bg-white border border-border rounded-2xl p-2.5 flex flex-wrap items-center justify-between gap-2.5"
+            className="glass-panel rounded-2xl p-2.5 flex flex-wrap items-center justify-between gap-2.5"
           >
             <div className="flex flex-wrap items-center gap-2">
               {rich && (
-                <div
-                  role="group"
-                  aria-label="Schwierigkeitsgrad"
-                  className="inline-flex items-center gap-0.5 p-0.5 bg-surface-muted border border-border rounded-xl"
-                >
-                  {DIFFICULTIES.map((d) => (
-                    <button
-                      key={d.id}
-                      type="button"
-                      onClick={() => setDifficulty(d.id)}
-                      aria-pressed={difficulty === d.id}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                        difficulty === d.id
-                          ? 'bg-white text-ink shadow-xs'
-                          : 'text-ink-muted hover:text-ink'
-                      }`}
-                    >
-                      {d.label}
-                    </button>
-                  ))}
-                </div>
+                <GlassSegmentedControl<TaskDifficulty>
+                  ariaLabel="Schwierigkeitsgrad"
+                  size="sm"
+                  value={difficulty}
+                  onChange={setDifficulty}
+                  options={DIFFICULTIES.map((d) => ({value: d.id, label: d.label}))}
+                />
               )}
 
-              <div
-                role="group"
-                aria-label="Ansicht"
-                className="inline-flex items-center gap-0.5 p-0.5 bg-surface-muted border border-border rounded-xl"
-              >
-                <button
-                  type="button"
-                  onClick={() => setLayoutMode('focus')}
-                  aria-pressed={layoutMode === 'focus'}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-                    layoutMode === 'focus'
-                      ? 'bg-white text-ink shadow-xs'
-                      : 'text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  <Square className="w-3 h-3" aria-hidden="true" />
-                  <span>Fokus</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLayoutMode('list')}
-                  aria-pressed={layoutMode === 'list'}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-                    layoutMode === 'list'
-                      ? 'bg-white text-ink shadow-xs'
-                      : 'text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  <LayoutList className="w-3 h-3" aria-hidden="true" />
-                  <span>Alle</span>
-                </button>
-              </div>
+              <GlassSegmentedControl<'focus' | 'list'>
+                ariaLabel="Ansicht"
+                size="sm"
+                value={layoutMode}
+                onChange={setLayoutMode}
+                options={[
+                  {
+                    value: 'focus',
+                    label: 'Fokus',
+                    icon: <Square className="w-3 h-3" aria-hidden="true" />,
+                  },
+                  {
+                    value: 'list',
+                    label: 'Alle',
+                    icon: <LayoutList className="w-3 h-3" aria-hidden="true" />,
+                  },
+                ]}
+              />
             </div>
 
             <div className="flex items-center gap-3 ml-auto">
@@ -876,7 +836,7 @@ export function LessonView({
               <button
                 type="button"
                 onClick={handleNewRound}
-                className="h-8 px-3 rounded-xl border border-border bg-white hover:border-accent/50 hover:text-accent text-xs font-semibold text-ink inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                className="h-8 px-3 rounded-xl glass-control hover:text-accent text-xs font-semibold text-ink inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Neue Aufgaben</span>
@@ -955,7 +915,7 @@ export function LessonView({
                   type="button"
                   disabled={activeIdx === 0}
                   onClick={() => setActiveIdx((i) => Math.max(0, i - 1))}
-                  className="h-9 px-3.5 rounded-xl border border-border bg-white hover:bg-surface-muted/60 disabled:opacity-40 text-xs font-semibold text-ink inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                  className="h-9 px-3.5 rounded-xl glass-control disabled:opacity-40 text-xs font-semibold text-ink inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-default"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Zurück</span>
@@ -969,7 +929,7 @@ export function LessonView({
                   type="button"
                   disabled={activeIdx >= total - 1}
                   onClick={() => setActiveIdx((i) => Math.min(total - 1, i + 1))}
-                  className="h-9 px-3.5 rounded-xl border border-border bg-white hover:bg-surface-muted/60 disabled:opacity-40 text-xs font-semibold text-ink inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                  className="h-9 px-3.5 rounded-xl glass-control disabled:opacity-40 text-xs font-semibold text-ink inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-default"
                 >
                   <span>Nächste</span>
                   <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -983,7 +943,7 @@ export function LessonView({
           )}
 
           {/* Spoiler-free Collapsible Concept Card */}
-          <article className="bg-surface-muted/60 border border-border rounded-2xl p-4 sm:p-5">
+          <article className="glass-panel-subtle rounded-[22px] p-4 sm:p-5">
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1">
                 <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase block">

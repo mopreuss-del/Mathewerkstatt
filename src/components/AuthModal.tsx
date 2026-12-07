@@ -27,6 +27,7 @@ import {
   FIREBASE_CONSOLE_AUTH_SETTINGS_URL,
   isValidEmailFormat,
 } from '../utils/cloudAccounts';
+import {GlassSegmentedControl} from './GlassSegmentedControl';
 import type {AccountSummary, AuthModalMode, CategoryTint, UserRole} from '../types/math';
 
 const ROLE_META: Record<UserRole, {label: string; badgeClass: string}> = {
@@ -470,13 +471,13 @@ export function AuthModal({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 bg-ink/35 backdrop-blur-xs grid place-items-center p-4"
+      className="fixed inset-0 z-50 glass-backdrop grid place-items-center p-4"
     >
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="authModalTitle"
-        className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white border border-border rounded-2xl p-6 shadow-xl"
+        className="w-full max-w-lg max-h-[90vh] overflow-y-auto editorial-scroll glass-modal rounded-[24px] p-6"
       >
         <div className="flex items-start justify-between gap-4 mb-5">
           <div>
@@ -499,48 +500,31 @@ export function AuthModal({
             type="button"
             onClick={onClose}
             aria-label="Schließen"
-            className="w-9 h-9 rounded-xl grid place-items-center text-ink-muted hover:bg-surface-muted hover:text-ink transition-colors"
+            className="w-9 h-9 rounded-xl glass-control grid place-items-center text-ink-muted hover:text-ink transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {activeTab !== 'profile' && (
-          <div className="grid grid-cols-2 gap-1 p-1 bg-canvas border border-border rounded-xl mb-5">
-            <button
-              type="button"
-              onClick={() => {
+          <div className="mb-5">
+            <GlassSegmentedControl
+              ariaLabel="Anmelden oder Konto erstellen"
+              size="md"
+              tone="light"
+              value={activeTab}
+              onChange={(next) => {
                 setError(null);
                 setErrorCode(null);
                 setStatusMessage(null);
                 setResetMode(false);
-                onChangeMode('login');
+                onChangeMode(next);
               }}
-              className={`h-9 rounded-lg text-xs font-semibold transition-colors ${
-                activeTab === 'login'
-                  ? 'bg-white text-ink shadow-xs border border-border/70'
-                  : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              Anmelden
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setError(null);
-                setErrorCode(null);
-                setStatusMessage(null);
-                setResetMode(false);
-                onChangeMode('register');
-              }}
-              className={`h-9 rounded-lg text-xs font-semibold transition-colors ${
-                activeTab === 'register'
-                  ? 'bg-white text-ink shadow-xs border border-border/70'
-                  : 'text-ink-muted hover:text-ink'
-              }`}
-            >
-              Konto erstellen
-            </button>
+              options={[
+                {value: 'login', label: 'Anmelden'},
+                {value: 'register', label: 'Konto erstellen'},
+              ]}
+            />
           </div>
         )}
 

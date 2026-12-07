@@ -27,6 +27,7 @@ import {
   FIREBASE_CONSOLE_USERS_URL,
   isValidEmailFormat,
 } from '../utils/cloudAccounts';
+import {GlassSegmentedControl} from './GlassSegmentedControl';
 import type {
   AdminAuditEntry,
   AdminUserDetail,
@@ -259,7 +260,7 @@ export function AdminPanelView({
 
   if (!user || user.role !== 'admin') {
     return (
-      <section className="bg-white border border-border rounded-2xl p-8 text-center space-y-3">
+      <section className="atelier-card rounded-[22px] p-8 text-center space-y-3">
         <Shield className="w-7 h-7 text-accent mx-auto" aria-hidden="true" />
         <h2 className="font-display font-bold text-lg text-ink">Admin-Zugriff erforderlich</h2>
         <p className="text-sm text-ink-muted">
@@ -524,7 +525,7 @@ export function AdminPanelView({
               void loadAudit();
               onNotify('Daten aktualisiert.');
             }}
-            className="h-10 px-3.5 rounded-xl border border-border bg-white hover:bg-surface-muted/60 text-xs font-semibold text-ink inline-flex items-center gap-2 whitespace-nowrap transition-colors"
+            className="h-10 px-3.5 rounded-xl glass-control text-xs font-semibold text-ink inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${loadingAccounts ? 'animate-spin' : ''}`}
@@ -537,7 +538,7 @@ export function AdminPanelView({
 
       {/* 4 Overview KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <article className="bg-white border border-border rounded-2xl p-4">
+        <article className="atelier-card rounded-[20px] p-4">
           <span className="text-[11px] font-medium text-ink-subtle block mb-1">Konten gesamt</span>
           <strong className="block font-display text-2xl font-extrabold text-ink tabular-nums">
             {summary.totalAccounts}
@@ -545,7 +546,7 @@ export function AdminPanelView({
           <span className="text-[11px] text-ink-muted mt-1 block">In der Cloud gespeichert</span>
         </article>
 
-        <article className="bg-white border border-border rounded-2xl p-4">
+        <article className="atelier-card rounded-[20px] p-4">
           <span className="text-[11px] font-medium text-ink-subtle block mb-1">Admins</span>
           <strong className="block font-display text-2xl font-extrabold text-accent tabular-nums">
             {summary.admins}
@@ -553,7 +554,7 @@ export function AdminPanelView({
           <span className="text-[11px] text-ink-muted mt-1 block">Vollzugriff</span>
         </article>
 
-        <article className="bg-white border border-border rounded-2xl p-4">
+        <article className="atelier-card rounded-[20px] p-4">
           <span className="text-[11px] font-medium text-ink-subtle block mb-1">Lehrer</span>
           <strong className="block font-display text-2xl font-extrabold text-indigo-math tabular-nums">
             {summary.teachers}
@@ -561,7 +562,7 @@ export function AdminPanelView({
           <span className="text-[11px] text-ink-muted mt-1 block">Klassen & Tests</span>
         </article>
 
-        <article className="bg-white border border-border rounded-2xl p-4">
+        <article className="atelier-card rounded-[20px] p-4">
           <span className="text-[11px] font-medium text-ink-subtle block mb-1">Schüler</span>
           <strong className="block font-display text-2xl font-extrabold text-ink tabular-nums">
             {summary.students}
@@ -571,44 +572,30 @@ export function AdminPanelView({
       </div>
 
       {/* Main Navigation Tabs */}
-      <div className="flex flex-wrap items-center gap-1 p-1 bg-surface-muted border border-border rounded-xl w-fit">
-        <button
-          type="button"
-          onClick={() => setTab('accounts')}
-          className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 ${
-            tab === 'accounts'
-              ? 'bg-white text-ink shadow-xs'
-              : 'text-ink-muted hover:text-ink'
-          }`}
-        >
-          <Users className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Konten & Lehrer</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('platform')}
-          className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 ${
-            tab === 'platform'
-              ? 'bg-white text-ink shadow-xs'
-              : 'text-ink-muted hover:text-ink'
-          }`}
-        >
-          <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Plattform & Hinweise</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('audit')}
-          className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 ${
-            tab === 'audit'
-              ? 'bg-white text-ink shadow-xs'
-              : 'text-ink-muted hover:text-ink'
-          }`}
-        >
-          <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Protokoll</span>
-        </button>
-      </div>
+      <GlassSegmentedControl
+        ariaLabel="Adminbereich-Ansicht"
+        size="md"
+        tone="light"
+        value={tab}
+        onChange={(next) => setTab(next)}
+        options={[
+          {
+            value: 'accounts',
+            label: 'Konten & Lehrer',
+            icon: <Users className="w-3.5 h-3.5" aria-hidden="true" />,
+          },
+          {
+            value: 'platform',
+            label: 'Plattform & Hinweise',
+            icon: <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />,
+          },
+          {
+            value: 'audit',
+            label: 'Protokoll',
+            icon: <FileText className="w-3.5 h-3.5" aria-hidden="true" />,
+          },
+        ]}
+      />
 
       {panelError && (
         <div
@@ -690,7 +677,7 @@ export function AdminPanelView({
       {/* TAB 1: ACCOUNTS, TEACHERS & DELETE */}
       {tab === 'accounts' && (
         <div className="space-y-4">
-          <section className="bg-white border border-border rounded-2xl p-5 space-y-4">
+          <section className="atelier-card rounded-[22px] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
                 <label className="relative flex-1 min-w-[200px] max-w-xs">
@@ -1040,7 +1027,7 @@ export function AdminPanelView({
 
           {/* User Inspector Panel */}
           {selectedUser && (
-            <section className="bg-white border border-border rounded-2xl p-5 space-y-5">
+            <section className="atelier-card rounded-[22px] p-5 space-y-5">
               <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-4">
                 <div>
                   <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase block mb-1">
@@ -1289,7 +1276,7 @@ export function AdminPanelView({
       {tab === 'platform' && (
         <form
           onSubmit={handleSaveSettings}
-          className="bg-white border border-border rounded-2xl p-5 space-y-5 max-w-2xl"
+          className="atelier-card rounded-[22px] p-5 space-y-5 max-w-2xl"
         >
           <div className="flex items-center gap-2">
             <Megaphone className="w-4 h-4 text-accent" aria-hidden="true" />
@@ -1478,7 +1465,7 @@ export function AdminPanelView({
 
       {/* TAB 3: AUDIT LOG */}
       {tab === 'audit' && (
-        <section className="bg-white border border-border rounded-2xl p-5 space-y-4">
+        <section className="atelier-card rounded-[22px] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 flex-1 min-w-[220px]">
               <input

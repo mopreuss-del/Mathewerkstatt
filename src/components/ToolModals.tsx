@@ -54,13 +54,13 @@ export function ToolModals({activeModal, onClose}: ToolModalsProps) {
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 bg-ink/35 backdrop-blur-xs grid place-items-center p-4"
+      className="fixed inset-0 z-50 glass-backdrop grid place-items-center p-4"
     >
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="toolModalTitle"
-        className="w-full max-w-lg bg-white border border-border rounded-2xl p-6 shadow-xl"
+        className="w-full max-w-lg glass-modal rounded-[24px] p-6"
       >
         <div className="flex items-start justify-between gap-4 mb-5">
           <div className="flex items-center gap-3">
@@ -92,7 +92,7 @@ export function ToolModals({activeModal, onClose}: ToolModalsProps) {
             type="button"
             onClick={onClose}
             aria-label="Schließen"
-            className="w-9 h-9 rounded-xl grid place-items-center text-ink-muted hover:bg-surface-muted hover:text-ink transition-colors"
+            className="w-9 h-9 rounded-xl glass-control grid place-items-center text-ink-muted hover:text-ink transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -103,7 +103,7 @@ export function ToolModals({activeModal, onClose}: ToolModalsProps) {
             {FORMULAS.map((row) => (
               <div
                 key={row.label}
-                className="bg-canvas border border-border rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2"
+                className="atelier-card rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2"
               >
                 <span className="text-xs font-medium text-ink-muted">{row.label}</span>
                 <strong className="font-mono text-sm font-semibold text-indigo-math tabular-nums">
@@ -126,7 +126,7 @@ export function ToolModals({activeModal, onClose}: ToolModalsProps) {
                 value={calcInput}
                 onChange={(e) => setCalcInput(e.target.value)}
                 placeholder="z. B. (24 + 18) / 6"
-                className="w-full h-11 rounded-xl border border-border bg-canvas px-3.5 font-mono text-sm text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
+                className="w-full h-11 rounded-xl glass-well px-3.5 font-mono text-sm text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
               />
             </div>
 
@@ -149,7 +149,7 @@ export function ToolModals({activeModal, onClose}: ToolModalsProps) {
                   setCalcInput('');
                   setCalcOutput({ok: true, text: 'Dein Ergebnis erscheint hier.'});
                 }}
-                className="h-10 px-3.5 rounded-xl border border-border text-xs font-medium text-ink-muted hover:text-ink hover:bg-surface-muted transition-colors"
+                className="h-10 px-3.5 rounded-xl glass-control text-xs font-medium text-ink-muted hover:text-ink transition-colors whitespace-nowrap shrink-0"
               >
                 Leeren
               </button>

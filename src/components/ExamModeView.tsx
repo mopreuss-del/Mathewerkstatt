@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import {useAuth} from '../context/AuthContext';
 import {MathVisual} from './MathVisual';
+import {GlassSegmentedControl} from './GlassSegmentedControl';
 import type {MathQuestion} from '../types/math';
 
 interface ExamModeViewProps {
@@ -116,7 +117,7 @@ export function ExamModeView({
 
   if (stage === 'setup') {
     return (
-      <section className="bg-white border border-border rounded-2xl p-6 space-y-5">
+      <section className="atelier-card rounded-[22px] p-6 space-y-5">
         <div>
           <span className="text-[11px] font-semibold tracking-wider text-indigo-math uppercase block mb-1">
             Prüfungsmodus · {item}
@@ -131,49 +132,36 @@ export function ExamModeView({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="bg-canvas border border-border rounded-xl p-4 space-y-2">
+          <div className="bg-canvas/75 border border-border rounded-xl p-4 space-y-2.5">
             <span className="text-xs font-semibold text-ink block">Anzahl der Aufgaben</span>
-            <div className="flex flex-wrap gap-2">
-              {countOptions.map((opt) => (
-                <button
-                  key={opt}
-                  type="button"
-                  onClick={() => setQuestionLimit(opt)}
-                  className={`h-9 px-3 rounded-lg text-xs font-semibold border transition-colors ${
-                    questionLimit === opt
-                      ? 'bg-ink text-white border-ink'
-                      : 'bg-white text-ink-muted border-border hover:text-ink'
-                  }`}
-                >
-                  {opt} Aufgaben
-                </button>
-              ))}
-            </div>
+            <GlassSegmentedControl
+              ariaLabel="Anzahl der Prüfungsaufgaben"
+              size="sm"
+              tone="ink"
+              value={String(questionLimit)}
+              onChange={(val) => setQuestionLimit(Number(val))}
+              options={countOptions.map((opt) => ({
+                value: String(opt),
+                label: `${opt} Aufgaben`,
+              }))}
+            />
           </div>
 
-          <div className="bg-canvas border border-border rounded-xl p-4 space-y-2">
+          <div className="bg-canvas/75 border border-border rounded-xl p-4 space-y-2.5">
             <span className="text-xs font-semibold text-ink block">Zeitlimit</span>
-            <div className="flex flex-wrap gap-2">
-              {[
-                {label: '5 min', value: 5},
-                {label: '10 min', value: 10},
-                {label: '15 min', value: 15},
-                {label: 'Ohne Limit', value: 0},
-              ].map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setDurationMinutes(opt.value)}
-                  className={`h-9 px-3 rounded-lg text-xs font-semibold border transition-colors ${
-                    durationMinutes === opt.value
-                      ? 'bg-ink text-white border-ink'
-                      : 'bg-white text-ink-muted border-border hover:text-ink'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+            <GlassSegmentedControl
+              ariaLabel="Zeitlimit der Prüfung"
+              size="sm"
+              tone="ink"
+              value={String(durationMinutes)}
+              onChange={(val) => setDurationMinutes(Number(val))}
+              options={[
+                {value: '5', label: '5 min'},
+                {value: '10', label: '10 min'},
+                {value: '15', label: '15 min'},
+                {value: '0', label: 'Ohne Limit'},
+              ]}
+            />
           </div>
         </div>
 
@@ -181,7 +169,7 @@ export function ExamModeView({
           <button
             type="button"
             onClick={handleStartExam}
-            className="h-10 px-5 rounded-xl bg-ink text-white hover:bg-ink/90 text-xs font-semibold inline-flex items-center gap-2 transition-colors"
+            className="h-10 px-5 rounded-xl bg-ink text-white hover:bg-ink/90 text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap"
           >
             <Play className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Prüfung starten</span>
@@ -199,7 +187,7 @@ export function ExamModeView({
     return (
       <section className="space-y-4">
         {/* Status strip */}
-        <div className="bg-white border border-border rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="glass-panel rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs text-ink-muted">
             <Clock
               className={`w-4 h-4 ${
@@ -247,7 +235,7 @@ export function ExamModeView({
         </div>
 
         {/* Active Exam Question */}
-        <article className="bg-white border border-border rounded-2xl p-5 sm:p-6 space-y-5">
+        <article className="atelier-card rounded-[22px] p-5 sm:p-6 space-y-5">
           <div className="flex items-center justify-between text-xs text-ink-subtle">
             <span className="font-semibold uppercase tracking-wider">
               Prüfungsaufgabe {activeIdx + 1} von {examQuestions.length}
@@ -295,7 +283,7 @@ export function ExamModeView({
               type="button"
               disabled={activeIdx === 0}
               onClick={() => setActiveIdx((prev) => Math.max(0, prev - 1))}
-              className="h-9 px-3 rounded-xl border border-border text-xs font-medium text-ink-muted hover:text-ink disabled:opacity-40 inline-flex items-center gap-1.5"
+              className="h-9 px-3 rounded-xl glass-control text-xs font-medium text-ink-muted hover:text-ink disabled:opacity-40 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
             >
               <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Zurück</span>
@@ -335,7 +323,7 @@ export function ExamModeView({
 
   return (
     <section className="space-y-5">
-      <article className="bg-white border border-border rounded-2xl p-6 flex flex-wrap items-center justify-between gap-4">
+      <article className="atelier-card rounded-[22px] p-6 flex flex-wrap items-center justify-between gap-4">
         <div>
           <span className="text-[11px] font-semibold tracking-wider text-emerald-ok uppercase block mb-1">
             Gesamtauswertung
@@ -364,7 +352,7 @@ export function ExamModeView({
           const chosen = selectedAnswers[idx];
           const ok = chosen === q.correct;
           return (
-            <article key={idx} className="bg-white border border-border rounded-2xl p-4 space-y-2">
+            <article key={idx} className="atelier-card rounded-[22px] p-4 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-sm font-semibold text-indigo-math">
                   {idx + 1}. {q.expression}
