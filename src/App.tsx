@@ -1,19 +1,47 @@
-import {useCallback, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {AuthProvider, useAuth} from './context/AuthContext';
+import {SolidExplorerProvider} from './context/SolidExplorerContext';
 import {TopBar, MobileSearchBar} from './components/TopBar';
 import {TopicSidebar} from './components/TopicSidebar';
 import {DashboardView} from './components/DashboardView';
 import {LessonView} from './components/LessonView';
 import {MistakeReviewView} from './components/MistakeReviewView';
+import {SolidExplorerView} from './components/SolidExplorerView';
+import {StudentClassesView} from './components/StudentClassesView';
+import {TeacherPanelView} from './components/TeacherPanelView';
 import {AdminPanelView} from './components/AdminPanelView';
 import {RightRail} from './components/RightRail';
 import {ToolModals} from './components/ToolModals';
 import {AuthModal} from './components/AuthModal';
-import type {ActiveToolModal, AuthModalMode, LessonMode} from './types/math';
+import {
+  cloudAcceptClassInvite,
+  cloudDeclineClassInvite,
+  cloudGetOwnTestSubmission,
+  cloudListClassTests,
+  cloudListStudentClasses,
+  cloudListStudentInvites,
+} from './utils/cloudClasses';
+import type {
+  ActiveToolModal,
+  AuthModalMode,
+  ClassInvite,
+  Classroom,
+  LessonMode,
+  Solid3DSpec,
+} from './types/math';
+
+type AppView =
+  | 'dashboard'
+  | 'lesson'
+  | 'mistakes'
+  | 'explorer'
+  | 'classes'
+  | 'teacher'
+  | 'admin';
 
 function MathewerkstattShell() {
-  const {user, streakStatus, setLastTopic} = useAuth();
-  const [view, setView] = useState<'dashboard' | 'lesson' | 'mistakes' | 'admin'>('dashboard');
+  const {user, isAuthenticated, streakStatus, setLastTopic} = useAuth();
+  const [view, setView] = useState<AppView>('dashboard');
   const [activeCategory, setActiveCategory] = useState<string>('Bruch');
   const [activeItem, setActiveItem] = useState<string>('Bruchregeln');
   const [lessonInitialMode, setLessonInitialMode] = useState<LessonMode | undefined>(undefined);
@@ -23,6 +51,13 @@ function MathewerkstattShell() {
   const [authModal, setAuthModal] = useState<AuthModalMode>(null);
   const [showGuestNotice, setShowGuestNotice] = useState<boolean>(true);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [explorerSpec, setExplorerSpec] = useState<Solid3DSpec | null>(null);
+  const [explorerReturnView, setExplorerReturnView] = useState<AppView>('dashboard');
+
+  // Student classroom summary for sidebar badge & dashboard notices
+  const [pendingInvites, setPendingInvites] = useState<ClassInvite[]>([]);
+  const [studentClasses, setStudentClasses] = useState<Classroom[]>([]);
+  const [openTestsCount, setOpenTestsCount] = useState<number>(0);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -34,8 +69,76 @@ function MathewerkstattShell() {
     }
     toastTimerRef.current = window.setTimeout(() => {
       setToastMessage(null);
-    }, 2600);
+    }, 2800);
   }, []);
+
+  const refreshStudentData = useCallback(async () => {
+    if (!user || !isAuthenticated) {
+      setPendingInvites([]);
+      setStudentClasses([]);
+      setOpenTestsCount(0);
+      return;
+    }
+    const [invRes, clsRes] = await Promise.all([
+      cloudListStudentInvites(user.id),
+      cloudListStudentClasses(user.id),
+    ]);
+    if (invRes.ok) {
+      setPendingInvites(invRes.invites);
+    }
+    if (clsRes.ok) {
+      setStudentClasses(clsRes.classes);
+      if (clsRes.classes.length === 0) {
+        setOpenTestsCount(0);
+        return;
+      }
+      const testLists = await Promise.all(
+        clsRes.classes.map((c) => cloudListClassTests(c.id)),
+      );
+      const openTests = testLists.flatMap((r) =>
+        r.ok ? r.tests.filter((t) => t.status === 'open') : [],
+      );
+      if (openTests.length === 0) {
+        setOpenTestsCount(0);
+        return;
+      }
+      const subs = await Promise.all(
+        openTests.map((t) => cloudGetOwnTestSubmission(t.classId, t.id, user.id)),
+      );
+      setOpenTestsCount(subs.filter((s) => s === null).length);
+    }
+  }, [user, isAuthenticated]);
+
+  useEffect(() => {
+    void refreshStudentData();
+  }, [refreshStudentData]);
+
+  const handleAcceptInvite = useCallback(
+    async (invite: ClassInvite) => {
+      if (!user) return;
+      const res = await cloudAcceptClassInvite(invite, user.id);
+      if (!res.ok) {
+        notify(res.error);
+        return;
+      }
+      notify(`Du bist jetzt Mitglied in „${invite.className}“.`);
+      await refreshStudentData();
+    },
+    [user, notify, refreshStudentData],
+  );
+
+  const handleDeclineInvite = useCallback(
+    async (invite: ClassInvite) => {
+      const res = await cloudDeclineClassInvite(invite.id);
+      if (!res.ok) {
+        notify(res.error);
+        return;
+      }
+      setPendingInvites((prev) => prev.filter((i) => i.id !== invite.id));
+      notify(`Einladung für „${invite.className}“ abgelehnt.`);
+    },
+    [notify],
+  );
 
   const handleSelectTopic = useCallback(
     (category: string, item: string, modeOverride?: LessonMode) => {
@@ -62,6 +165,30 @@ function MathewerkstattShell() {
     window.scrollTo({top: 0, behavior: 'smooth'});
   }, []);
 
+  const openView = useCallback((next: AppView) => {
+    setView(next);
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  }, []);
+
+  const handleOpenExplorer = useCallback(
+    (spec?: Solid3DSpec) => {
+      if (view !== 'explorer') {
+        setExplorerReturnView(view);
+      }
+      if (spec) {
+        setExplorerSpec({...spec, dimensions: {...spec.dimensions}});
+      }
+      setView('explorer');
+      window.scrollTo({top: 0, behavior: 'smooth'});
+    },
+    [view],
+  );
+
+  const explorerContextValue = useMemo(
+    () => ({openInExplorer: (spec: Solid3DSpec) => handleOpenExplorer(spec)}),
+    [handleOpenExplorer],
+  );
+
   const handleStreakClick = () => {
     if (streakStatus.streakDays === 0) {
       notify('Löse heute 1 Aufgabe richtig, um deine Lernstreak zu starten!');
@@ -74,55 +201,86 @@ function MathewerkstattShell() {
     notify(`${dayLabel} aktiv · ${restHint}`);
   };
 
-  return (
-    <div className="min-h-screen bg-canvas text-ink flex flex-col">
-      <TopBar
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        onGoHome={handleGoHome}
-        onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
-        onOpenAuth={() => setAuthModal('login')}
-        onStreakClick={handleStreakClick}
-        searchInputRef={searchInputRef}
-      />
+  const canAccessTeacher = user?.role === 'lehrer' || user?.role === 'admin';
+  const canAccessAdmin = user?.role === 'admin';
+  const showDashboardFallback =
+    view === 'dashboard' ||
+    (view === 'teacher' && !canAccessTeacher) ||
+    (view === 'admin' && !canAccessAdmin);
 
-      <div className="w-full max-w-[1480px] mx-auto flex-1 px-4 sm:px-6 lg:px-8 py-6 lg:py-8 grid grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)_272px] gap-6 lg:gap-8 items-start">
-        <TopicSidebar
-          isOpen={sidebarOpen}
-          onClose={() => setSidebarOpen(false)}
-          isDashboard={view === 'dashboard'}
-          isAdminView={view === 'admin'}
-          activeCategory={activeCategory}
-          activeItem={activeItem}
+  const isWideView = view === 'explorer';
+  const explorerBackLabel =
+    explorerReturnView === 'lesson'
+      ? `„${activeItem}“`
+      : explorerReturnView === 'mistakes'
+        ? 'Fehler-Wiederholung'
+        : explorerReturnView === 'classes'
+          ? 'Meine Klassen'
+          : 'Übersicht';
+
+  return (
+    <SolidExplorerProvider value={explorerContextValue}>
+      <div className="min-h-screen bg-canvas text-ink flex flex-col">
+        <TopBar
           searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
           onGoHome={handleGoHome}
-          onOpenAdmin={() => {
-            setView('admin');
-            window.scrollTo({top: 0, behavior: 'smooth'});
-          }}
-          onSelectTopic={(cat, itm) => handleSelectTopic(cat, itm)}
-          onOpenFormulas={() => setToolModal('formulas')}
+          onToggleSidebar={() => setSidebarOpen((prev) => !prev)}
           onOpenAuth={() => setAuthModal('login')}
+          onStreakClick={handleStreakClick}
+          searchInputRef={searchInputRef}
         />
+
+        <div
+          className={`w-full max-w-[1480px] mx-auto flex-1 px-4 sm:px-6 lg:px-8 py-6 lg:py-8 grid grid-cols-1 gap-6 lg:gap-8 items-start ${
+            isWideView
+              ? 'lg:grid-cols-[248px_minmax(0,1fr)]'
+              : 'lg:grid-cols-[248px_minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)_272px]'
+          }`}
+        >
+          <TopicSidebar
+            isOpen={sidebarOpen}
+            onClose={() => setSidebarOpen(false)}
+            isDashboard={showDashboardFallback}
+            isExplorerView={view === 'explorer'}
+            isClassesView={view === 'classes'}
+            isTeacherView={view === 'teacher' && canAccessTeacher}
+            isAdminView={view === 'admin' && canAccessAdmin}
+            studentBadgeCount={pendingInvites.length + openTestsCount}
+            activeCategory={activeCategory}
+            activeItem={activeItem}
+            searchQuery={searchQuery}
+            onGoHome={handleGoHome}
+            onOpenExplorer={() => handleOpenExplorer()}
+            onOpenClasses={() => openView('classes')}
+            onOpenTeacher={() => openView('teacher')}
+            onOpenAdmin={() => openView('admin')}
+            onSelectTopic={(cat, itm) => handleSelectTopic(cat, itm)}
+            onOpenFormulas={() => setToolModal('formulas')}
+            onOpenAuth={() => setAuthModal('login')}
+          />
 
         <main className="min-w-0">
           <MobileSearchBar searchQuery={searchQuery} onSearchChange={setSearchQuery} />
 
-          {(view === 'dashboard' || (view === 'admin' && user?.role !== 'admin')) && (
+          {showDashboardFallback && (
             <DashboardView
               searchQuery={searchQuery}
               onSelectTopic={(cat, itm) => handleSelectTopic(cat, itm)}
               onStartTeamQuiz={() =>
                 handleSelectTopic('Prüfungsgrundlagen', 'Teamquiz', 'teamquiz')
               }
-              onStartMistakeReview={() => {
-                setView('mistakes');
-                window.scrollTo({top: 0, behavior: 'smooth'});
-              }}
+              onStartMistakeReview={() => openView('mistakes')}
               onFocusSearch={() => searchInputRef.current?.focus()}
               onOpenAuth={(mode) => setAuthModal(mode)}
               showGuestNotice={showGuestNotice}
               onDismissGuestNotice={() => setShowGuestNotice(false)}
+              pendingInvites={pendingInvites}
+              studentClasses={studentClasses}
+              openTestsCount={openTestsCount}
+              onAcceptInvite={handleAcceptInvite}
+              onDeclineInvite={handleDeclineInvite}
+              onOpenClasses={() => openView('classes')}
             />
           )}
 
@@ -141,10 +299,37 @@ function MathewerkstattShell() {
             <MistakeReviewView onBackHome={handleGoHome} onNotify={notify} />
           )}
 
-          {view === 'admin' && user?.role === 'admin' && (
+          {view === 'explorer' && (
+            <SolidExplorerView
+              initialSpec={explorerSpec}
+              backLabel={explorerBackLabel}
+              onBack={() => openView(explorerReturnView === 'explorer' ? 'dashboard' : explorerReturnView)}
+              onPracticeTopic={(itm) => handleSelectTopic('Körper', itm)}
+            />
+          )}
+
+          {view === 'classes' && (
+            <StudentClassesView
+              onBackHome={handleGoHome}
+              onOpenAuth={() => setAuthModal('login')}
+              onDataChanged={() => void refreshStudentData()}
+              onNotify={notify}
+            />
+          )}
+
+          {view === 'teacher' && canAccessTeacher && (
+            <TeacherPanelView
+              onBackHome={handleGoHome}
+              onOpenAdminPanel={canAccessAdmin ? () => openView('admin') : undefined}
+              onSelectTopic={(cat, itm) => handleSelectTopic(cat, itm)}
+              onNotify={notify}
+            />
+          )}
+
+          {view === 'admin' && canAccessAdmin && (
             <AdminPanelView
               onBackHome={handleGoHome}
-              onSelectTopic={(cat, itm) => handleSelectTopic(cat, itm)}
+              onOpenTeacherPanel={() => openView('teacher')}
               onNotify={notify}
             />
           )}
@@ -179,13 +364,16 @@ function MathewerkstattShell() {
           </footer>
         </main>
 
-        <div className="hidden xl:block sticky top-[96px]">
-          <RightRail
-            onOpenFormulas={() => setToolModal('formulas')}
-            onOpenCalculator={() => setToolModal('calculator')}
-            onGoalUpdated={(goal) => notify(`Wochenziel auf ${goal} Lerneinheiten gesetzt.`)}
-          />
-        </div>
+        {!isWideView && (
+          <div className="hidden xl:block sticky top-[96px]">
+            <RightRail
+              onOpenExplorer={() => handleOpenExplorer()}
+              onOpenFormulas={() => setToolModal('formulas')}
+              onOpenCalculator={() => setToolModal('calculator')}
+              onGoalUpdated={(goal) => notify(`Wochenziel auf ${goal} Lerneinheiten gesetzt.`)}
+            />
+          </div>
+        )}
       </div>
 
       <ToolModals activeModal={toolModal} onClose={() => setToolModal(null)} />
@@ -194,11 +382,22 @@ function MathewerkstattShell() {
         mode={authModal}
         onChangeMode={setAuthModal}
         onClose={() => setAuthModal(null)}
-        onOpenAdminPanel={() => {
-          setAuthModal(null);
-          setView('admin');
-          window.scrollTo({top: 0, behavior: 'smooth'});
-        }}
+        onOpenTeacherPanel={
+          canAccessTeacher
+            ? () => {
+                setAuthModal(null);
+                openView('teacher');
+              }
+            : undefined
+        }
+        onOpenAdminPanel={
+          canAccessAdmin
+            ? () => {
+                setAuthModal(null);
+                openView('admin');
+              }
+            : undefined
+        }
         onNotify={notify}
       />
 
@@ -211,7 +410,8 @@ function MathewerkstattShell() {
           {toastMessage}
         </div>
       )}
-    </div>
+      </div>
+    </SolidExplorerProvider>
   );
 }
 

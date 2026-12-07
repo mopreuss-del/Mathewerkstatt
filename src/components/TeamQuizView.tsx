@@ -289,7 +289,9 @@ export function TeamQuizView({category, item}: TeamQuizViewProps) {
             </span>
           </div>
 
-          {current.question.visual && <MathVisual spec={current.question.visual} large />}
+          {current.question.visual && (
+            <MathVisual spec={current.question.visual} large examMode autoActivate3D />
+          )}
 
           <div>
             <span className="inline-block font-mono text-2xl sm:text-3xl font-semibold text-indigo-math bg-indigo-soft rounded-xl px-4 py-3 leading-snug mb-3">

@@ -257,7 +257,7 @@ export function ExamModeView({
             </span>
           </div>
 
-          {q.visual && <MathVisual spec={q.visual} />}
+          {q.visual && <MathVisual spec={q.visual} examMode autoActivate3D />}
 
           <div>
             <span className="inline-block font-mono text-xl font-semibold text-indigo-math bg-indigo-soft rounded-xl px-4 py-2.5 leading-snug mb-2">

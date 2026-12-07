@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
 import type {NextFunction, Request, Response} from 'express';
@@ -1344,13 +1345,37 @@ async function startServer(): Promise<void> {
     }
   });
 
+  const httpServer = http.createServer(app);
+  let viteInstance: {close: () => Promise<void>} | null = null;
+
   if (process.env.NODE_ENV !== 'production') {
-    const {createServer: createViteServer} = await import('vite');
-    const vite = await createViteServer({
-      server: {middlewareMode: true},
-      appType: 'spa',
+    const viteReady = import('vite').then(({createServer: createViteServer}) =>
+      createViteServer({
+        server: {
+          middlewareMode: true,
+          allowedHosts: true,
+          hmr: process.env.DISABLE_HMR === 'true' ? false : {server: httpServer},
+        },
+        appType: 'spa',
+      }),
+    );
+
+    viteReady
+      .then((vite) => {
+        viteInstance = vite;
+      })
+      .catch((err) => {
+        console.error('Failed to initialize Vite dev middleware:', err);
+        process.exit(1);
+      });
+
+    app.use((req, res, next) => {
+      viteReady
+        .then((vite) => {
+          vite.middlewares(req, res, next);
+        })
+        .catch(next);
     });
-    app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
@@ -1359,7 +1384,20 @@ async function startServer(): Promise<void> {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const shutdown = () => {
+    httpServer.close(() => {
+      if (viteInstance) {
+        void viteInstance.close().finally(() => process.exit(0));
+      } else {
+        process.exit(0);
+      }
+    });
+    setTimeout(() => process.exit(0), 3000).unref();
+  };
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Mathewerkstatt running on http://localhost:${PORT}`);
   });
 }

@@ -1,8 +1,12 @@
 import type {MathVisualSpec} from '../types/math';
+import {useSolidExplorerNav} from '../context/SolidExplorerContext';
+import {Solid3DViewport} from './Solid3DViewport';
 
 interface MathVisualProps {
   spec: MathVisualSpec;
   large?: boolean;
+  examMode?: boolean;
+  autoActivate3D?: boolean;
 }
 
 function FractionBar({
@@ -54,7 +58,26 @@ function FractionBar({
   );
 }
 
-export function MathVisual({spec, large = false}: MathVisualProps) {
+export function MathVisual({
+  spec,
+  large = false,
+  examMode = false,
+  autoActivate3D = false,
+}: MathVisualProps) {
+  const explorerNav = useSolidExplorerNav();
+
+  if (spec.kind === 'solid3d') {
+    return (
+      <Solid3DViewport
+        spec={spec}
+        mode={examMode ? 'exam' : 'exercise'}
+        size={large ? 'large' : 'compact'}
+        autoActivate={autoActivate3D}
+        onOpenInExplorer={!examMode ? explorerNav?.openInExplorer : undefined}
+      />
+    );
+  }
+
   const boxClass = large
     ? 'bg-canvas border border-border rounded-2xl p-4 inline-flex flex-col items-center justify-center'
     : 'bg-canvas border border-border rounded-xl p-3 inline-flex flex-col items-center justify-center';
@@ -74,6 +97,498 @@ export function MathVisual({spec, large = false}: MathVisualProps) {
         {spec.label && (
           <span className="text-[11px] font-mono text-ink-muted">{spec.label}</span>
         )}
+      </div>
+    );
+  }
+
+  if (spec.kind === 'fractionPie') {
+    const den = Math.max(2, Math.min(12, Math.round(spec.denominator)));
+    const num = Math.max(0, Math.round(spec.numerator));
+    const piesCount = Math.max(1, Math.min(4, Math.ceil(num / den) || 1));
+    const r = 34;
+    const gap = 82;
+    const totalW = piesCount * gap + 12;
+
+    const renderSlice = (cx: number, cy: number, idx: number, filled: boolean) => {
+      const startAngle = -Math.PI / 2 + (idx * 2 * Math.PI) / den;
+      const endAngle = -Math.PI / 2 + ((idx + 1) * 2 * Math.PI) / den;
+      const x1 = cx + r * Math.cos(startAngle);
+      const y1 = cy + r * Math.sin(startAngle);
+      const x2 = cx + r * Math.cos(endAngle);
+      const y2 = cy + r * Math.sin(endAngle);
+      const largeArc = endAngle - startAngle > Math.PI ? 1 : 0;
+      const d = `M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
+      return (
+        <path
+          key={idx}
+          d={d}
+          fill={filled ? '#4338CA' : '#EEF2FF'}
+          fillOpacity={filled ? 0.78 : 1}
+          stroke="#FFFFFF"
+          strokeWidth="1.5"
+        />
+      );
+    };
+
+    return (
+      <div className={`${boxClass} gap-2`}>
+        <svg
+          viewBox={`0 0 ${totalW} 88`}
+          className={large ? 'h-28 max-w-full' : 'h-24 max-w-full'}
+          role="img"
+          aria-label={spec.label ?? 'Bruchtorte'}
+        >
+          {Array.from({length: piesCount}, (_, pIdx) => {
+            const cx = 46 + pIdx * gap;
+            const cy = 44;
+            const filledInPie = Math.max(0, Math.min(den, num - pIdx * den));
+            return (
+              <g key={pIdx}>
+                {Array.from({length: den}, (_, sIdx) =>
+                  renderSlice(cx, cy, sIdx, sIdx < filledInPie),
+                )}
+                <circle cx={cx} cy={cy} r={r} fill="none" stroke="#4338CA" strokeWidth="1.6" />
+              </g>
+            );
+          })}
+        </svg>
+        <div className="flex items-center gap-2 text-[11px] font-mono text-ink-muted">
+          {!spec.hideValueLabel && (
+            <strong className="text-indigo-math font-semibold tabular-nums">
+              {spec.numerator}/{spec.denominator}
+            </strong>
+          )}
+          {spec.label && <span>{spec.label}</span>}
+        </div>
+      </div>
+    );
+  }
+
+  if (spec.kind === 'fractionCompare') {
+    const drawStrip = (
+      y: number,
+      num: number,
+      den: number,
+      fill: string,
+      soft: string,
+      label: string,
+    ) => {
+      const safeDen = Math.max(1, Math.min(20, den));
+      const safeNum = Math.max(0, Math.min(safeDen, num));
+      const w = 188;
+      const cell = w / safeDen;
+      return (
+        <g>
+          {Array.from({length: safeDen}, (_, i) => (
+            <rect
+              key={i}
+              x={14 + i * cell + 0.4}
+              y={y}
+              width={Math.max(1, cell - 0.8)}
+              height={24}
+              rx={i === 0 || i === safeDen - 1 ? 3 : 0.8}
+              fill={i < safeNum ? fill : soft}
+              stroke="#CBD5E1"
+              strokeWidth="0.9"
+            />
+          ))}
+          <text
+            x={210}
+            y={y + 16}
+            fill="#1E293B"
+            fontSize="12"
+            fontFamily="IBM Plex Mono, monospace"
+            fontWeight="600"
+          >
+            {label}
+          </text>
+        </g>
+      );
+    };
+
+    return (
+      <div className={`${boxClass} gap-1.5`}>
+        <svg
+          viewBox="0 0 258 76"
+          className={large ? 'w-72 h-22' : 'w-64 h-20'}
+          role="img"
+          aria-label="Bruchvergleich am Streifen"
+        >
+          {drawStrip(
+            10,
+            spec.leftNum,
+            spec.leftDen,
+            '#4338CA',
+            '#EEF2FF',
+            `${spec.leftNum}/${spec.leftDen}`,
+          )}
+          {drawStrip(
+            42,
+            spec.rightNum,
+            spec.rightDen,
+            '#15803D',
+            '#ECFDF3',
+            spec.hideRightLabel ? `?/${spec.rightDen}` : `${spec.rightNum}/${spec.rightDen}`,
+          )}
+        </svg>
+        {spec.label && (
+          <span className="text-[11px] font-mono text-ink-muted">{spec.label}</span>
+        )}
+      </div>
+    );
+  }
+
+  if (spec.kind === 'numberLine') {
+    const padX = 24;
+    const width = 280;
+    const span = Math.max(0.0001, spec.max - spec.min);
+    const toX = (v: number) => padX + ((v - spec.min) / span) * (width - padX * 2);
+    const tickCount = Math.min(24, Math.max(2, Math.round(span / Math.max(0.01, spec.step))));
+    const ticks = Array.from({length: tickCount + 1}, (_, i) => spec.min + i * (span / tickCount));
+    const mx = toX(Math.max(spec.min, Math.min(spec.max, spec.marker)));
+
+    return (
+      <div className={`${boxClass} gap-1.5`}>
+        <svg
+          viewBox={`0 0 ${width} 72`}
+          className={large ? 'w-80 h-20' : 'w-72 h-18'}
+          role="img"
+          aria-label={spec.caption ?? 'Zahlenstrahl'}
+        >
+          <line x1={padX - 8} y1="40" x2={width - padX + 10} y2="40" stroke="#64748B" strokeWidth="1.8" />
+          <polygon
+            points={`${width - padX + 13},40 ${width - padX + 6},36 ${width - padX + 6},44`}
+            fill="#64748B"
+          />
+          {ticks.map((val, i) => {
+            const x = toX(val);
+            const isMajor =
+              Math.abs(val - Math.round(val)) < 1e-4 ||
+              i === 0 ||
+              i === ticks.length - 1;
+            const showLabel =
+              isMajor && (tickCount <= 10 || i % 2 === 0 || i === ticks.length - 1);
+            return (
+              <g key={i}>
+                <line
+                  x1={x}
+                  y1={isMajor ? 33 : 36}
+                  x2={x}
+                  y2={isMajor ? 47 : 44}
+                  stroke={isMajor ? '#334155' : '#94A3B8'}
+                  strokeWidth={isMajor ? 1.6 : 1}
+                />
+                {showLabel && (
+                  <text
+                    x={x}
+                    y="61"
+                    textAnchor="middle"
+                    fill="#475569"
+                    fontSize="10"
+                    fontFamily="IBM Plex Mono, monospace"
+                  >
+                    {Number(val.toFixed(2)).toString().replace('.', ',')}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+
+          {spec.secondMarker !== undefined && (
+            <g>
+              <circle
+                cx={toX(Math.max(spec.min, Math.min(spec.max, spec.secondMarker)))}
+                cy="40"
+                r="4.5"
+                fill="#15803D"
+                stroke="#FFFFFF"
+                strokeWidth="1.2"
+              />
+              {spec.secondLabel && (
+                <text
+                  x={toX(Math.max(spec.min, Math.min(spec.max, spec.secondMarker)))}
+                  y="24"
+                  textAnchor="middle"
+                  fill="#15803D"
+                  fontSize="10.5"
+                  fontFamily="IBM Plex Mono, monospace"
+                  fontWeight="700"
+                >
+                  {spec.secondLabel}
+                </text>
+              )}
+            </g>
+          )}
+
+          <line x1={mx} y1="22" x2={mx} y2="35" stroke="#D96B38" strokeWidth="1.4" />
+          <circle cx={mx} cy="40" r="5" fill="#D96B38" stroke="#FFFFFF" strokeWidth="1.4" />
+          <text
+            x={mx}
+            y="16"
+            textAnchor="middle"
+            fill="#D96B38"
+            fontSize="11"
+            fontFamily="IBM Plex Mono, monospace"
+            fontWeight="700"
+          >
+            {spec.markerLabel ?? '?'}
+          </text>
+        </svg>
+        {spec.caption && (
+          <span className="text-[11px] font-mono text-ink-muted">{spec.caption}</span>
+        )}
+      </div>
+    );
+  }
+
+  if (spec.kind === 'balanceScale') {
+    const renderPanItems = (cx: number, xCount: number, constVal: number) => {
+      const blocks: {label: string; isX: boolean; w: number}[] = [];
+      const absX = Math.min(4, Math.max(0, Math.round(xCount)));
+      if (xCount > 4) {
+        blocks.push({label: `${xCount}x`, isX: true, w: 34});
+      } else {
+        for (let i = 0; i < absX; i++) blocks.push({label: 'x', isX: true, w: 22});
+      }
+      if (constVal !== 0) {
+        blocks.push({
+          label: constVal > 0 ? `${constVal}` : `−${Math.abs(constVal)}`,
+          isX: false,
+          w: Math.max(24, String(Math.abs(constVal)).length * 8 + 14),
+        });
+      }
+      const totalW = blocks.reduce((acc, b) => acc + b.w + 4, -4);
+      let curX = cx - totalW / 2;
+      return blocks.map((b, idx) => {
+        const bx = curX;
+        curX += b.w + 4;
+        return (
+          <g key={idx}>
+            <rect
+              x={bx}
+              y={34}
+              width={b.w}
+              height={22}
+              rx={4}
+              fill={b.isX ? '#EEF2FF' : '#FDF1EB'}
+              stroke={b.isX ? '#4338CA' : '#D96B38'}
+              strokeWidth="1.5"
+            />
+            <text
+              x={bx + b.w / 2}
+              y={49}
+              textAnchor="middle"
+              fill={b.isX ? '#4338CA' : '#D96B38'}
+              fontSize="11"
+              fontFamily="IBM Plex Mono, monospace"
+              fontWeight="700"
+            >
+              {b.label}
+            </text>
+          </g>
+        );
+      });
+    };
+
+    return (
+      <div className={`${boxClass} gap-1.5`}>
+        <svg
+          viewBox="0 0 280 96"
+          className={large ? 'w-80 h-26' : 'w-68 h-24'}
+          role="img"
+          aria-label="Gleichungswaage im Gleichgewicht"
+        >
+          {/* Base triangle */}
+          <polygon points="140,68 122,90 158,90" fill="#F2F0EA" stroke="#64748B" strokeWidth="1.5" />
+          <text
+            x="140"
+            y="85"
+            textAnchor="middle"
+            fill="#1E293B"
+            fontSize="11"
+            fontFamily="IBM Plex Mono, monospace"
+            fontWeight="700"
+          >
+            =
+          </text>
+          {/* Beam */}
+          <line x1="64" y1="64" x2="216" y2="64" stroke="#334155" strokeWidth="3" strokeLinecap="round" />
+          <circle cx="140" cy="64" r="4" fill="#4338CA" />
+          {/* Left & Right pans */}
+          <line x1="26" y1="58" x2="108" y2="58" stroke="#334155" strokeWidth="2.5" strokeLinecap="round" />
+          <line x1="67" y1="58" x2="67" y2="64" stroke="#334155" strokeWidth="2" />
+          <line x1="172" y1="58" x2="254" y2="58" stroke="#334155" strokeWidth="2.5" strokeLinecap="round" />
+          <line x1="213" y1="58" x2="213" y2="64" stroke="#334155" strokeWidth="2" />
+          {renderPanItems(67, spec.leftX, spec.leftConst)}
+          {renderPanItems(213, spec.rightX, spec.rightConst)}
+        </svg>
+        {spec.caption && (
+          <span className="text-[11px] font-mono text-ink-muted">{spec.caption}</span>
+        )}
+      </div>
+    );
+  }
+
+  if (spec.kind === 'angle') {
+    const deg = Math.max(10, Math.min(170, spec.degrees));
+    const rad = (deg * Math.PI) / 180;
+    const cx = spec.variant === 'single' || !spec.variant ? 68 : 115;
+    const cy = spec.variant === 'vertical' ? 62 : 90;
+    const len = 76;
+    const arcR = 30;
+    const rx = cx + len * Math.cos(rad);
+    const ry = cy - len * Math.sin(rad);
+    const ax = cx + arcR * Math.cos(rad);
+    const ay = cy - arcR * Math.sin(rad);
+    const midRad = rad / 2;
+    const lx = cx + (arcR + 18) * Math.cos(midRad);
+    const ly = cy - (arcR + 15) * Math.sin(midRad);
+
+    return (
+      <div className={boxClass}>
+        <svg
+          viewBox="0 0 230 116"
+          className={large ? 'w-64 h-32' : 'w-54 h-28'}
+          role="img"
+          aria-label={`Winkel ${spec.label}`}
+        >
+          {/* Main angle sector */}
+          <path
+            d={`M ${cx} ${cy} L ${cx + arcR} ${cy} A ${arcR} ${arcR} 0 0 0 ${ax.toFixed(1)} ${ay.toFixed(1)} Z`}
+            fill="#EEF2FF"
+            stroke="#4338CA"
+            strokeWidth="1.4"
+          />
+
+          {spec.variant === 'supplementary' && (
+            <>
+              <path
+                d={`M ${cx} ${cy} L ${ax.toFixed(1)} ${ay.toFixed(1)} A ${arcR} ${arcR} 0 0 0 ${cx - arcR} ${cy} Z`}
+                fill="#FDF1EB"
+                stroke="#D96B38"
+                strokeWidth="1.4"
+              />
+              <line x1={cx - len} y1={cy} x2={cx} y2={cy} stroke="#1E293B" strokeWidth="2" strokeLinecap="round" />
+              <text
+                x={cx + (arcR + 18) * Math.cos((rad + Math.PI) / 2)}
+                y={cy - (arcR + 14) * Math.sin((rad + Math.PI) / 2)}
+                textAnchor="middle"
+                fill="#D96B38"
+                fontSize="11"
+                fontFamily="IBM Plex Mono, monospace"
+                fontWeight="700"
+              >
+                {spec.secondLabel ?? 'β = ?'}
+              </text>
+            </>
+          )}
+
+          {spec.variant === 'vertical' && (
+            <>
+              <path
+                d={`M ${cx} ${cy} L ${cx - arcR} ${cy} A ${arcR} ${arcR} 0 0 0 ${(cx - arcR * Math.cos(rad)).toFixed(1)} ${(cy + arcR * Math.sin(rad)).toFixed(1)} Z`}
+                fill="#FDF1EB"
+                stroke="#D96B38"
+                strokeWidth="1.4"
+              />
+              <line x1={cx - len} y1={cy} x2={cx} y2={cy} stroke="#1E293B" strokeWidth="2" strokeLinecap="round" />
+              <line
+                x1={cx}
+                y1={cy}
+                x2={cx - len * Math.cos(rad)}
+                y2={cy + len * Math.sin(rad)}
+                stroke="#1E293B"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+              <text
+                x={cx - (arcR + 19) * Math.cos(midRad)}
+                y={cy + (arcR + 16) * Math.sin(midRad)}
+                textAnchor="middle"
+                fill="#D96B38"
+                fontSize="11"
+                fontFamily="IBM Plex Mono, monospace"
+                fontWeight="700"
+              >
+                {spec.secondLabel ?? 'γ = ?'}
+              </text>
+            </>
+          )}
+
+          {/* Rays */}
+          <line x1={cx} y1={cy} x2={cx + len} y2={cy} stroke="#1E293B" strokeWidth="2" strokeLinecap="round" />
+          <line x1={cx} y1={cy} x2={rx} y2={ry} stroke="#1E293B" strokeWidth="2" strokeLinecap="round" />
+          <circle cx={cx} cy={cy} r="3.2" fill="#4338CA" />
+          <text
+            x={lx}
+            y={ly}
+            textAnchor="middle"
+            fill="#4338CA"
+            fontSize="11"
+            fontFamily="IBM Plex Mono, monospace"
+            fontWeight="700"
+          >
+            {spec.label}
+          </text>
+        </svg>
+      </div>
+    );
+  }
+
+  if (spec.kind === 'lShape') {
+    return (
+      <div className={boxClass}>
+        <svg
+          viewBox="0 0 240 132"
+          className={large ? 'w-68 h-36' : 'w-56 h-30'}
+          role="img"
+          aria-label="Zusammengesetzte L-Fläche"
+        >
+          {/* Ghost cutout corner */}
+          <rect
+            x="126"
+            y="22"
+            width="64"
+            height="42"
+            fill="#FDF1EB"
+            fillOpacity="0.6"
+            stroke="#D96B38"
+            strokeWidth="1.2"
+            strokeDasharray="4 3"
+          />
+          {/* Main L polygon */}
+          <polygon
+            points="44,22 126,22 126,64 190,64 190,104 44,104"
+            fill="#ECFDF3"
+            stroke="#15803D"
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          {spec.showSplit && (
+            <line
+              x1="126"
+              y1="64"
+              x2="126"
+              y2="104"
+              stroke="#4338CA"
+              strokeWidth="1.5"
+              strokeDasharray="4 3"
+            />
+          )}
+          {/* Labels */}
+          <text x="117" y="121" textAnchor="middle" fill="#1E293B" fontSize="11.5" fontFamily="IBM Plex Mono, monospace" fontWeight="600">
+            {spec.outerW}
+          </text>
+          <text x="36" y="66" textAnchor="end" fill="#1E293B" fontSize="11.5" fontFamily="IBM Plex Mono, monospace" fontWeight="600">
+            {spec.outerH}
+          </text>
+          <text x="158" y="16" textAnchor="middle" fill="#D96B38" fontSize="10.5" fontFamily="IBM Plex Mono, monospace" fontWeight="600">
+            {spec.cutW}
+          </text>
+          <text x="197" y="46" textAnchor="start" fill="#D96B38" fontSize="10.5" fontFamily="IBM Plex Mono, monospace" fontWeight="600">
+            {spec.cutH}
+          </text>
+        </svg>
       </div>
     );
   }

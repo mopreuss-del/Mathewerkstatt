@@ -3,7 +3,9 @@ import {
   ArrowRight,
   ArrowUpRight,
   Check,
+  ClipboardCheck,
   Clock,
+  Mail,
   Megaphone,
   RotateCcw,
   Sparkles,
@@ -14,7 +16,7 @@ import {
 } from 'lucide-react';
 import {catalog, questionCount, slug} from '../data/catalog';
 import {useAuth} from '../context/AuthContext';
-import type {CategoryTint} from '../types/math';
+import type {CategoryTint, ClassInvite, Classroom} from '../types/math';
 
 interface DashboardViewProps {
   searchQuery: string;
@@ -25,6 +27,12 @@ interface DashboardViewProps {
   onOpenAuth: (mode: 'login' | 'register') => void;
   showGuestNotice: boolean;
   onDismissGuestNotice: () => void;
+  pendingInvites?: ClassInvite[];
+  studentClasses?: Classroom[];
+  openTestsCount?: number;
+  onAcceptInvite?: (invite: ClassInvite) => Promise<void>;
+  onDeclineInvite?: (invite: ClassInvite) => Promise<void>;
+  onOpenClasses?: () => void;
 }
 
 const TINT_STYLES: Record<CategoryTint, {badge: string; bar: string}> = {
@@ -45,10 +53,18 @@ export function DashboardView({
   onOpenAuth,
   showGuestNotice,
   onDismissGuestNotice,
+  pendingInvites = [],
+  studentClasses = [],
+  openTestsCount = 0,
+  onAcceptInvite,
+  onDeclineInvite,
+  onOpenClasses,
 }: DashboardViewProps) {
   const {user, isAuthenticated, progress, platformSettings} = useAuth();
   const [activeTab, setActiveTab] = useState<DashboardTab>('all');
+  const [busyInviteId, setBusyInviteId] = useState<string | null>(null);
   const query = searchQuery.trim().toLocaleLowerCase('de');
+  const classNotices = studentClasses.filter((c) => c.notice.trim().length > 0);
 
   const continueCategory = progress.lastTopic?.category ?? 'Bruch';
   const continueItem = progress.lastTopic?.item ?? 'Bruchregeln';
@@ -135,6 +151,110 @@ export function DashboardView({
             </div>
           </div>
         )}
+
+      {/* Pending class invitations */}
+      {isAuthenticated && pendingInvites.length > 0 && (
+        <div className="rounded-2xl border border-accent/25 bg-accent-soft/70 px-4 py-3.5 space-y-2.5">
+          {pendingInvites.map((inv) => {
+            const busy = busyInviteId === inv.id;
+            return (
+              <div
+                key={inv.id}
+                className="flex flex-wrap items-center justify-between gap-3 text-xs"
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <Mail className="w-4 h-4 text-accent shrink-0 mt-0.5" aria-hidden="true" />
+                  <span className="text-ink">
+                    <strong className="font-semibold">Klasseneinladung:</strong> {inv.teacherName}{' '}
+                    hat dich in <strong className="font-semibold">{inv.className}</strong>{' '}
+                    eingeladen.
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {onAcceptInvite && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusyInviteId(inv.id);
+                        await onAcceptInvite(inv);
+                        setBusyInviteId(null);
+                      }}
+                      className="h-8 px-3 rounded-lg bg-ink text-white hover:bg-ink/90 disabled:opacity-60 font-semibold whitespace-nowrap"
+                    >
+                      {busy ? '…' : 'Annehmen'}
+                    </button>
+                  )}
+                  {onDeclineInvite && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusyInviteId(inv.id);
+                        await onDeclineInvite(inv);
+                        setBusyInviteId(null);
+                      }}
+                      className="h-8 px-2.5 rounded-lg border border-border bg-white hover:bg-surface-muted disabled:opacity-60 font-medium text-ink-muted whitespace-nowrap"
+                    >
+                      Ablehnen
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Open class tests notice */}
+      {isAuthenticated && openTestsCount > 0 && onOpenClasses && (
+        <div className="rounded-2xl border border-indigo-math/25 bg-indigo-soft/70 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2.5 text-ink min-w-0">
+            <ClipboardCheck
+              className="w-4 h-4 text-indigo-math shrink-0"
+              aria-hidden="true"
+            />
+            <span>
+              <strong className="font-semibold">
+                {openTestsCount}{' '}
+                {openTestsCount === 1
+                  ? 'offener Klassentest wartet'
+                  : 'offene Klassentests warten'}
+              </strong>{' '}
+              in deinen Klassen auf dich.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenClasses}
+            className="text-xs font-semibold text-indigo-math hover:opacity-80 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+          >
+            <span>Zu meinen Tests</span>
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
+      {/* Class notices from teachers */}
+      {isAuthenticated && classNotices.length > 0 && (
+        <div className="space-y-2">
+          {classNotices.slice(0, 2).map((cls) => (
+            <div
+              key={cls.id}
+              className="rounded-2xl border border-border bg-white px-4 py-3 flex items-start gap-2.5 text-xs"
+            >
+              <Megaphone
+                className="w-4 h-4 text-indigo-math shrink-0 mt-0.5"
+                aria-hidden="true"
+              />
+              <div className="min-w-0">
+                <strong className="font-semibold text-ink">{cls.name}:</strong>{' '}
+                <span className="text-ink-muted">{cls.notice}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Calm profile prompt for guest learners */}
       {!isAuthenticated && showGuestNotice && platformSettings.showGuestNotice && (

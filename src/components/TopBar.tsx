@@ -1,6 +1,7 @@
 import {useRef, useEffect} from 'react';
 import {Menu, Search, Sparkles, User, LogIn} from 'lucide-react';
 import {useAuth} from '../context/AuthContext';
+import {BrandIcon} from './BrandIcon';
 
 interface TopBarProps {
   searchQuery: string;
@@ -63,12 +64,7 @@ export function TopBar({
           aria-label="Mathewerkstatt Startseite"
           className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 group"
         >
-          <span
-            aria-hidden="true"
-            className="w-8 h-8 rounded-[10px] rounded-bl-[4px] bg-accent text-white font-display font-extrabold text-lg grid place-items-center -rotate-3 shadow-[inset_0_-2px_0_rgba(120,45,15,0.2)] transition-transform duration-150 group-hover:rotate-0"
-          >
-            m
-          </span>
+          <BrandIcon className="w-9 h-9 shrink-0 transition-transform duration-200 group-hover:rotate-12" />
           <span className="font-display font-extrabold text-lg tracking-tight text-ink">
             mathe<span className="font-medium text-ink-subtle">werkstatt</span>
           </span>

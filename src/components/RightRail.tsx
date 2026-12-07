@@ -1,14 +1,16 @@
 import {useState} from 'react';
-import {Check, Calculator, Sigma, ArrowUpRight, Minus, Plus, Pause} from 'lucide-react';
+import {Box, Check, Calculator, Sigma, ArrowUpRight, Minus, Plus, Pause} from 'lucide-react';
 import {useAuth} from '../context/AuthContext';
 
 interface RightRailProps {
+  onOpenExplorer: () => void;
   onOpenFormulas: () => void;
   onOpenCalculator: () => void;
   onGoalUpdated: (goal: number) => void;
 }
 
 export function RightRail({
+  onOpenExplorer,
   onOpenFormulas,
   onOpenCalculator,
   onGoalUpdated,
@@ -207,6 +209,25 @@ export function RightRail({
             Schnelle Hilfen
           </span>
         </div>
+
+        <button
+          type="button"
+          onClick={onOpenExplorer}
+          className="w-full bg-white border border-border hover:border-border-strong rounded-2xl p-3 flex items-center gap-3 text-left transition-all duration-150 hover:-translate-y-0.5"
+        >
+          <span className="w-9 h-9 rounded-xl bg-accent-soft text-accent grid place-items-center shrink-0">
+            <Box className="w-4 h-4" aria-hidden="true" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <strong className="block text-xs font-display font-bold text-ink">
+              3D-Entdecker
+            </strong>
+            <span className="block text-[11px] text-ink-muted truncate">
+              Körper drehen, falten & messen
+            </span>
+          </span>
+          <ArrowUpRight className="w-4 h-4 text-ink-subtle shrink-0" aria-hidden="true" />
+        </button>
 
         <button
           type="button"

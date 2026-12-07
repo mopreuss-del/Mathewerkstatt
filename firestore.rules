@@ -27,7 +27,6 @@ service cloud.firestore {
       return id is string && id.size() == 66 && id.matches('^n_[a-f0-9]{64}$');
     }
 
-
     function isVerifiedUser() {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
@@ -56,6 +55,21 @@ service cloud.firestore {
         || (isCloudUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
     }
 
+    // Trusted Teacher check: Admin, /teachers grant, or immutable server-protected role field
+    function isTeacher() {
+      return isAdmin()
+        || (
+          isCloudUser()
+          && (
+            exists(/databases/$(database)/documents/teachers/$(request.auth.uid))
+            || (
+              exists(/databases/$(database)/documents/users/$(request.auth.uid))
+              && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['lehrer', 'admin']
+            )
+          )
+        );
+    }
+
     function isOwner(userId) {
       return isCloudUser() && request.auth.uid == userId;
     }
@@ -65,8 +79,29 @@ service cloud.firestore {
         || get(/databases/$(database)/documents/settings/platform).data.allowRegistration == true;
     }
 
+    // Classroom Master Gate helpers
+    function classExists(classId) {
+      return exists(/databases/$(database)/documents/classes/$(classId));
+    }
+
+    function getClass(classId) {
+      return get(/databases/$(database)/documents/classes/$(classId)).data;
+    }
+
+    function isClassTeacher(classId) {
+      return isCloudUser()
+        && classExists(classId)
+        && (getClass(classId).teacherUid == request.auth.uid || isAdmin());
+    }
+
+    function isClassMember(classId) {
+      return isCloudUser()
+        && classExists(classId)
+        && (request.auth.uid in getClass(classId).memberUids);
+    }
+
     // === Validation Blueprints (Static only — never use existing() or diff()) ===
-    function isValidLastTopic(lt) {
+    function isValidTopicRef(lt) {
       return lt is map
         && lt.keys().hasAll(['category', 'item'])
         && lt.keys().hasOnly(['category', 'item'])
@@ -74,7 +109,7 @@ service cloud.firestore {
         && lt.item is string && lt.item.size() >= 1 && lt.item.size() <= 80;
     }
 
-    function isValidMistakeEntry(m) {
+    function isValidQuestionRef(m) {
       return m is map
         && m.keys().hasAll(['category', 'item', 'questionIndex'])
         && m.keys().hasOnly(['category', 'item', 'questionIndex'])
@@ -116,8 +151,8 @@ service cloud.firestore {
         && (p.bookmarks.size() == 0 || (p.bookmarks[0] is string && p.bookmarks[0].size() >= 1 && p.bookmarks[0].size() <= 80))
         && p.topicProgress is map && p.topicProgress.size() <= 120
         && p.mistakeLog is list && p.mistakeLog.size() <= 60
-        && (p.mistakeLog.size() == 0 || isValidMistakeEntry(p.mistakeLog[0]))
-        && (!('lastTopic' in p) || isValidLastTopic(p.lastTopic));
+        && (p.mistakeLog.size() == 0 || isValidQuestionRef(p.mistakeLog[0]))
+        && (!('lastTopic' in p) || isValidTopicRef(p.lastTopic));
     }
 
     function isValidUserAccount(data, userId) {
@@ -177,13 +212,179 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    function isValidAdminGrant(data, userId) {
+    function isValidRoleGrant(data, userId) {
       return data is map
         && data.keys().hasAll(['uid', 'grantedBy', 'createdAt'])
         && data.keys().hasOnly(['uid', 'grantedBy', 'createdAt'])
         && isValidId(data.uid) && data.uid == userId
         && isValidId(data.grantedBy)
         && data.createdAt is timestamp;
+    }
+
+    function isValidClassroom(data, classId) {
+      return data is map
+        && data.keys().hasAll([
+          'id',
+          'name',
+          'description',
+          'notice',
+          'teacherUid',
+          'teacherName',
+          'memberUids',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'name',
+          'description',
+          'notice',
+          'teacherUid',
+          'teacherName',
+          'memberUids',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == classId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.description is string && data.description.size() <= 200
+        && data.notice is string && data.notice.size() <= 280
+        && isValidId(data.teacherUid)
+        && data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 40
+        && data.memberUids is list && data.memberUids.size() <= 80
+        && (data.memberUids.size() == 0 || isValidId(data.memberUids[0]))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClassInvite(data, inviteId) {
+      return data is map
+        && data.keys().hasAll([
+          'id',
+          'classId',
+          'className',
+          'teacherUid',
+          'teacherName',
+          'studentUid',
+          'studentUsername',
+          'studentDisplayName',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'classId',
+          'className',
+          'teacherUid',
+          'teacherName',
+          'studentUid',
+          'studentUsername',
+          'studentDisplayName',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == inviteId
+        && isValidId(data.classId)
+        && data.className is string && data.className.size() >= 1 && data.className.size() <= 60
+        && isValidId(data.teacherUid)
+        && data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 40
+        && isValidId(data.studentUid)
+        && data.studentUsername is string && data.studentUsername.size() >= 1 && data.studentUsername.size() <= 24
+        && data.studentDisplayName is string && data.studentDisplayName.size() >= 1 && data.studentDisplayName.size() <= 32
+        && data.status in ['pending', 'accepted', 'declined']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClassTest(data, classId, testId) {
+      return data is map
+        && data.keys().hasAll([
+          'id',
+          'classId',
+          'className',
+          'teacherUid',
+          'teacherName',
+          'title',
+          'description',
+          'topics',
+          'questions',
+          'timeLimitMinutes',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'classId',
+          'className',
+          'teacherUid',
+          'teacherName',
+          'title',
+          'description',
+          'topics',
+          'questions',
+          'timeLimitMinutes',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == testId
+        && isValidId(data.classId) && data.classId == classId
+        && data.className is string && data.className.size() >= 1 && data.className.size() <= 60
+        && isValidId(data.teacherUid)
+        && data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 40
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.description is string && data.description.size() <= 280
+        && data.topics is list && data.topics.size() >= 1 && data.topics.size() <= 10
+        && isValidTopicRef(data.topics[0])
+        && data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 30
+        && isValidQuestionRef(data.questions[0])
+        && data.timeLimitMinutes is int && data.timeLimitMinutes >= 0 && data.timeLimitMinutes <= 120
+        && data.status in ['open', 'closed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTestSubmission(data, studentUid) {
+      return data is map
+        && data.keys().hasAll([
+          'studentUid',
+          'studentUsername',
+          'studentDisplayName',
+          'answers',
+          'correctCount',
+          'totalCount',
+          'scorePercent',
+          'grade',
+          'durationSeconds',
+          'submittedAt'
+        ])
+        && data.keys().hasOnly([
+          'studentUid',
+          'studentUsername',
+          'studentDisplayName',
+          'answers',
+          'correctCount',
+          'totalCount',
+          'scorePercent',
+          'grade',
+          'durationSeconds',
+          'submittedAt'
+        ])
+        && isValidId(data.studentUid) && data.studentUid == studentUid
+        && data.studentUsername is string && data.studentUsername.size() >= 1 && data.studentUsername.size() <= 24
+        && data.studentDisplayName is string && data.studentDisplayName.size() >= 1 && data.studentDisplayName.size() <= 32
+        && data.answers is list && data.answers.size() >= 1 && data.answers.size() <= 30
+        && data.answers[0] is int && data.answers[0] >= -1 && data.answers[0] <= 10
+        && data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 30
+        && data.totalCount is int && data.totalCount >= 1 && data.totalCount <= 30
+        && data.correctCount <= data.totalCount
+        && data.scorePercent is int && data.scorePercent >= 0 && data.scorePercent <= 100
+        && data.grade is int && data.grade >= 1 && data.grade <= 6
+        && data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 14400
+        && data.submittedAt is timestamp;
     }
 
     function isValidAnnouncement(ann) {
@@ -245,9 +446,11 @@ service cloud.firestore {
         );
     }
 
-    // === /users/{userId} ===
+    // === /users/{userId} (contains NO email PII) ===
     match /users/{userId} {
-      allow get: if isCloudUser() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      // Single-doc get allowed for owner, admin, or teacher (exact lookup via hashed nameClaim or class roster)
+      allow get: if isCloudUser() && isValidId(userId) && (isOwner(userId) || isTeacher());
+      // Full user listing strictly restricted to admins
       allow list: if isAdmin();
 
       allow create: if isCloudUser()
@@ -338,7 +541,7 @@ service cloud.firestore {
 
     // === /nameClaims/{claimId} ===
     match /nameClaims/{claimId} {
-      // Single-doc hashed existence check only; contains no PII. List is strictly forbidden.
+      // Single-doc hashed existence / invite lookup only; contains no PII. List is strictly forbidden.
       allow get: if isCloudUser() && isValidClaimId(claimId);
       allow list: if false;
 
@@ -382,7 +585,7 @@ service cloud.firestore {
 
       allow create: if isCloudUser()
         && isValidId(userId)
-        && isValidAdminGrant(incoming(), userId)
+        && isValidRoleGrant(incoming(), userId)
         && incoming().grantedBy == request.auth.uid
         && incoming().createdAt == request.time
         && isAdmin()
@@ -401,6 +604,253 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/users/$(userId)).data.role == 'admin'
           )
         );
+    }
+
+    // === /teachers/{userId} ===
+    match /teachers/{userId} {
+      allow get: if isCloudUser() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isCloudUser()
+        && isValidId(userId)
+        && isValidRoleGrant(incoming(), userId)
+        && incoming().grantedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && isAdmin()
+        && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+      allow update: if false;
+
+      allow delete: if isCloudUser()
+        && isValidId(userId)
+        && isAdmin();
+    }
+
+    // === /classes/{classId} ===
+    match /classes/{classId} {
+      allow get: if isCloudUser()
+        && isValidId(classId)
+        && (
+          existing().teacherUid == request.auth.uid
+          || request.auth.uid in existing().memberUids
+          || isAdmin()
+        );
+
+      allow list: if isCloudUser()
+        && (
+          resource.data.teacherUid == request.auth.uid
+          || request.auth.uid in resource.data.memberUids
+          || isAdmin()
+        );
+
+      allow create: if isCloudUser()
+        && isValidId(classId)
+        && isValidClassroom(incoming(), classId)
+        && incoming().teacherUid == request.auth.uid
+        && incoming().memberUids.size() == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isTeacher();
+
+      allow update: if isCloudUser()
+        && isValidId(classId)
+        && isValidClassroom(incoming(), classId)
+        && incoming().id == existing().id
+        && incoming().teacherUid == existing().teacherUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Class teacher or Admin updates details / notice / removes students
+          (
+            (existing().teacherUid == request.auth.uid || isAdmin())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'description',
+              'notice',
+              'teacherName',
+              'memberUids',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Action 2: Invited student accepts their pending invite atomically
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+            && !(request.auth.uid in existing().memberUids)
+            && (request.auth.uid in incoming().memberUids)
+            && incoming().memberUids.size() == existing().memberUids.size() + 1
+            && incoming().memberUids.hasAll(existing().memberUids)
+            && exists(/databases/$(database)/documents/classInvites/$(classId + '_' + request.auth.uid))
+            && get(/databases/$(database)/documents/classInvites/$(classId + '_' + request.auth.uid)).data.status == 'pending'
+            && getAfter(/databases/$(database)/documents/classInvites/$(classId + '_' + request.auth.uid)).data.status == 'accepted'
+          )
+          ||
+          // Action 3: Enrolled student leaves class voluntarily
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+            && (request.auth.uid in existing().memberUids)
+            && !(request.auth.uid in incoming().memberUids)
+            && incoming().memberUids.size() == existing().memberUids.size() - 1
+            && existing().memberUids.hasAll(incoming().memberUids)
+          )
+        );
+
+      allow delete: if isCloudUser()
+        && isValidId(classId)
+        && (existing().teacherUid == request.auth.uid || isAdmin());
+
+      // === /classes/{classId}/tests/{testId} (Master Gate Subcollection) ===
+      match /tests/{testId} {
+        allow get: if isCloudUser()
+          && isValidId(classId)
+          && isValidId(testId)
+          && (isClassTeacher(classId) || isClassMember(classId));
+
+        allow list: if isCloudUser()
+          && isValidId(classId)
+          && (isClassTeacher(classId) || isClassMember(classId));
+
+        allow create: if isCloudUser()
+          && isValidId(classId)
+          && isValidId(testId)
+          && isValidClassTest(incoming(), classId, testId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isClassTeacher(classId)
+          && incoming().teacherUid == getClass(classId).teacherUid;
+
+        allow update: if isCloudUser()
+          && isValidId(classId)
+          && isValidId(testId)
+          && isValidClassTest(incoming(), classId, testId)
+          && incoming().id == existing().id
+          && incoming().classId == existing().classId
+          && incoming().teacherUid == existing().teacherUid
+          && incoming().questions == existing().questions
+          && incoming().topics == existing().topics
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'description',
+            'className',
+            'timeLimitMinutes',
+            'status',
+            'updatedAt'
+          ])
+          && isClassTeacher(classId);
+
+        allow delete: if isCloudUser()
+          && isValidId(classId)
+          && isValidId(testId)
+          && isClassTeacher(classId);
+
+        // === /classes/{classId}/tests/{testId}/submissions/{studentUid} ===
+        match /submissions/{studentUid} {
+          allow get: if isCloudUser()
+            && isValidId(classId)
+            && isValidId(testId)
+            && isValidId(studentUid)
+            && (isOwner(studentUid) || isClassTeacher(classId));
+
+          allow list: if isCloudUser()
+            && isValidId(classId)
+            && isValidId(testId)
+            && isClassTeacher(classId);
+
+          allow create: if isCloudUser()
+            && isValidId(classId)
+            && isValidId(testId)
+            && isValidId(studentUid)
+            && isOwner(studentUid)
+            && isValidTestSubmission(incoming(), studentUid)
+            && incoming().submittedAt == request.time
+            && isClassMember(classId)
+            && exists(/databases/$(database)/documents/classes/$(classId)/tests/$(testId))
+            && get(/databases/$(database)/documents/classes/$(classId)/tests/$(testId)).data.status == 'open'
+            && incoming().totalCount == get(/databases/$(database)/documents/classes/$(classId)/tests/$(testId)).data.questions.size()
+            && incoming().answers.size() == incoming().totalCount;
+
+          allow update: if false;
+
+          allow delete: if isCloudUser()
+            && isValidId(classId)
+            && isValidId(testId)
+            && isValidId(studentUid)
+            && isClassTeacher(classId);
+        }
+      }
+    }
+
+    // === /classInvites/{inviteId} ===
+    match /classInvites/{inviteId} {
+      allow get: if isCloudUser()
+        && isValidId(inviteId)
+        && (
+          existing().studentUid == request.auth.uid
+          || existing().teacherUid == request.auth.uid
+          || isAdmin()
+        );
+
+      allow list: if isCloudUser()
+        && (
+          resource.data.studentUid == request.auth.uid
+          || resource.data.teacherUid == request.auth.uid
+          || isAdmin()
+        );
+
+      allow create: if isCloudUser()
+        && isValidId(inviteId)
+        && isValidClassInvite(incoming(), inviteId)
+        && inviteId == incoming().classId + '_' + incoming().studentUid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isClassTeacher(incoming().classId)
+        && incoming().teacherUid == getClass(incoming().classId).teacherUid
+        && exists(/databases/$(database)/documents/users/$(incoming().studentUid));
+
+      allow update: if isCloudUser()
+        && isValidId(inviteId)
+        && isValidClassInvite(incoming(), inviteId)
+        && incoming().id == existing().id
+        && incoming().classId == existing().classId
+        && incoming().teacherUid == existing().teacherUid
+        && incoming().studentUid == existing().studentUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Invited student accepts (atomically joins class) or declines
+          (
+            existing().studentUid == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status in ['accepted', 'declined']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && (
+              incoming().status == 'declined'
+              || (request.auth.uid in getAfter(/databases/$(database)/documents/classes/$(existing().classId)).data.memberUids)
+            )
+          )
+          ||
+          // Action 2: Class teacher or Admin re-sends invitation after decline or removal
+          (
+            (existing().teacherUid == request.auth.uid || isAdmin())
+            && existing().status in ['declined', 'accepted']
+            && incoming().status == 'pending'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'className',
+              'teacherName',
+              'studentUsername',
+              'studentDisplayName',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isCloudUser()
+        && isValidId(inviteId)
+        && (existing().teacherUid == request.auth.uid || isAdmin());
     }
 
     // === /settings/{settingId} ===

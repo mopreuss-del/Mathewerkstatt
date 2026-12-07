@@ -418,7 +418,7 @@ export function LessonView({
                   <div className="p-5">
                     {question.visual && (
                       <div className="mb-4">
-                        <MathVisual spec={question.visual} />
+                        <MathVisual spec={question.visual} autoActivate3D={idx === 0} />
                       </div>
                     )}
 

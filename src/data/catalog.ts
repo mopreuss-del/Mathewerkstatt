@@ -1361,6 +1361,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
           '4 · 3 · 2 = 24 cm³.',
           i,
           4,
+          {kind: 'solid3d', solid: 'cuboid', dimensions: {a: 4, b: 3, h: 2, unit: 'cm'}, label: 'Quader'},
         );
       if (i === 1)
         return numericQuestion(
@@ -1371,6 +1372,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
           'O = 2 · (4·3 + 4·2 + 3·2) = 52 cm².',
           i,
           8,
+          {kind: 'solid3d', solid: 'cuboid', dimensions: {a: 4, b: 3, h: 2, unit: 'cm'}, label: 'Quader'},
         );
       if (i === 2)
         return numericQuestion(
@@ -1381,6 +1383,12 @@ export function generateTopicQuestion(category: string, item: string, i: number)
           '12 · 5 = 60 cm³.',
           i,
           10,
+          {
+            kind: 'solid3d',
+            solid: 'triangularPrism',
+            dimensions: {a: 5.2, h: 5, unit: 'cm', baseAreaLabel: '12 cm²'},
+            label: 'Dreiecksprisma',
+          },
         );
       if (i === 3)
         return buildQuestion(
@@ -1391,6 +1399,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
           'Berechne π · r² · h.',
           'V = π · 2² · 3 = 12π cm³.',
           i,
+          {kind: 'solid3d', solid: 'cylinder', dimensions: {r: 2, h: 3, unit: 'cm'}, label: 'Zylinder'},
         );
       if (i === 4)
         return numericQuestion(
@@ -1401,6 +1410,12 @@ export function generateTopicQuestion(category: string, item: string, i: number)
           '24 · 6 ÷ 3 = 48 cm³.',
           i,
           8,
+          {
+            kind: 'solid3d',
+            solid: 'squarePyramid',
+            dimensions: {a: 6, b: 4, h: 6, unit: 'cm', baseAreaLabel: '24 cm²'},
+            label: 'Pyramide',
+          },
         );
       if (i === 5)
         return buildQuestion(
@@ -1411,6 +1426,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
           'Für den Kegel gilt V = π · r² · h / 3.',
           'V = π · 3² · 4 ÷ 3 = 12π cm³.',
           i,
+          {kind: 'solid3d', solid: 'cone', dimensions: {r: 3, h: 4, unit: 'cm'}, label: 'Kegel'},
         );
       return buildQuestion(
         'Kugel: r = 3 cm',
@@ -1420,6 +1436,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         'Für die Kugeloberfläche gilt O = 4πr².',
         'O = 4π · 3² = 36π cm².',
         i,
+        {kind: 'solid3d', solid: 'sphere', dimensions: {r: 3, unit: 'cm'}, label: 'Kugel'},
       );
     }
     if (item.includes('Zylinder')) {
@@ -1433,6 +1450,7 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         'Für einen Zylinder gilt V = πr²h.',
         `π · ${r}² · ${h} = ${r * r * h}π cm³.`,
         i,
+        {kind: 'solid3d', solid: 'cylinder', dimensions: {r, h, unit: 'cm'}, label: 'Zylinder'},
       );
     }
     if (item.includes('Kugel')) {
@@ -1446,9 +1464,10 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         'Für eine Kugel gilt V = 4/3 · π · r³.',
         `4/3 · π · ${r}³ = ${coeff}π cm³.`,
         i,
+        {kind: 'solid3d', solid: 'sphere', dimensions: {r, unit: 'cm'}, label: 'Kugel'},
       );
     }
-    if (item.includes('Stumpf')) {
+    if (item.toLocaleLowerCase('de').includes('stumpf')) {
       const bottom = 4 + i;
       const top = 1 + i;
       const height = 3 + i;
@@ -1461,26 +1480,56 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         `${height}/3 · (${bottom}² + ${top}² + ${bottom}·${top}) = ${value}π cm³.`,
         i,
         4,
+        {
+          kind: 'solid3d',
+          solid: 'coneFrustum',
+          dimensions: {R: bottom, r: top, h: height, unit: 'cm'},
+          label: 'Kegelstumpf',
+        },
       );
     }
     if (item.includes('Körper erkennen')) {
-      const shapes: [string, number][] = [
-        ['Dreiecksprisma', 5],
-        ['Würfel', 6],
-        ['Tetraeder', 4],
-        ['Quader', 6],
-        ['Fünfeckprisma', 7],
-        ['Pyramide mit quadratischer Grundfläche', 5],
+      const shapes: {
+        name: string;
+        faces: number;
+        solid:
+          | 'triangularPrism'
+          | 'cube'
+          | 'tetrahedron'
+          | 'cuboid'
+          | 'pentagonalPrism'
+          | 'squarePyramid';
+        dimensions: {a?: number; b?: number; h?: number; unit: string};
+      }[] = [
+        {name: 'Dreiecksprisma', faces: 5, solid: 'triangularPrism', dimensions: {a: 4, h: 5, unit: 'cm'}},
+        {name: 'Würfel', faces: 6, solid: 'cube', dimensions: {a: 4, unit: 'cm'}},
+        {name: 'Tetraeder', faces: 4, solid: 'tetrahedron', dimensions: {a: 5, unit: 'cm'}},
+        {name: 'Quader', faces: 6, solid: 'cuboid', dimensions: {a: 5, b: 3, h: 3.5, unit: 'cm'}},
+        {name: 'Fünfeckprisma', faces: 7, solid: 'pentagonalPrism', dimensions: {a: 3, h: 5, unit: 'cm'}},
+        {
+          name: 'Pyramide mit quadratischer Grundfläche',
+          faces: 5,
+          solid: 'squarePyramid',
+          dimensions: {a: 4, b: 4, h: 5.5, unit: 'cm'},
+        },
       ];
       const shape = shapes[i % shapes.length];
       return numericQuestion(
-        `${shape[0]}: Anzahl der Flächen`,
-        shape[1],
+        `${shape.name}: Anzahl der Flächen`,
+        shape.faces,
         '',
-        'Zähle die Grund- und Seitenflächen des Körpers.',
-        `Ein ${shape[0]} hat ${shape[1]} Flächen.`,
+        'Drehe den 3D-Körper und klicke jede Grund- und Seitenfläche einmal an, um sie zu zählen.',
+        `Ein ${shape.name} hat ${shape.faces} Flächen.`,
         i,
         1,
+        {
+          kind: 'solid3d',
+          solid: shape.solid,
+          dimensions: shape.dimensions,
+          label: shape.name,
+          showDimensions: false,
+          hideFaceTotal: true,
+        },
       );
     }
     if (item.includes('Zusammengesetzte Körper')) {
@@ -1494,6 +1543,12 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         `2 · ${cube}³ = ${value} cm³.`,
         i,
         cube * cube,
+        {
+          kind: 'solid3d',
+          solid: 'doubleCube',
+          dimensions: {a: cube, unit: 'cm'},
+          label: 'Doppelwürfel',
+        },
       );
     }
     if (item.includes('Karel 3D')) {
@@ -1506,6 +1561,13 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         `${side} · ${side} · ${side} = ${side ** 3}.`,
         i,
         side * side,
+        {
+          kind: 'solid3d',
+          solid: 'cube',
+          dimensions: {a: side, unit: 'E'},
+          label: `Würfel (${side}×${side}×${side})`,
+          unitGrid: Math.min(8, side),
+        },
       );
     }
     if (item.includes('Bastelvorlage')) {
@@ -1514,10 +1576,17 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         `Würfelnetz: Kantenlänge ${side} cm`,
         6 * side * side,
         ' cm²',
-        'Ein Würfel hat sechs gleich große quadratische Seitenflächen.',
+        'Ein Würfel hat sechs gleich große quadratische Seitenflächen. Klappe das Netz zum Prüfen zusammen!',
         `6 · ${side}² = ${6 * side * side} cm² Papierfläche.`,
         i,
         side * 2,
+        {
+          kind: 'solid3d',
+          solid: 'cube',
+          dimensions: {a: side, unit: 'cm'},
+          label: 'Würfelnetz',
+          initialUnfold: 0.92,
+        },
       );
     }
     if (item.includes('Kegel') || item.includes('Pyramide') || item.includes('Prisma') || item.includes('Quader')) {
@@ -1525,6 +1594,14 @@ export function generateTopicQuestion(category: string, item: string, i: number)
       const b = i + 3;
       const h = i + 4;
       if (item.includes('Prisma')) {
+        const prismKinds = ['triangularPrism', 'pentagonalPrism', 'hexagonalPrism'] as const;
+        const pKind = prismKinds[i % prismKinds.length];
+        const pLabel =
+          pKind === 'triangularPrism'
+            ? 'Dreiecksprisma'
+            : pKind === 'pentagonalPrism'
+              ? 'Fünfeckprisma'
+              : 'Sechseckprisma';
         return numericQuestion(
           `Prisma: Grundfläche ${a * b} cm², Höhe ${h} cm`,
           a * b * h,
@@ -1533,9 +1610,16 @@ export function generateTopicQuestion(category: string, item: string, i: number)
           `${a * b} · ${h} = ${a * b * h} cm³.`,
           i,
           6,
+          {
+            kind: 'solid3d',
+            solid: pKind,
+            dimensions: {a: Math.max(2.5, a), h, unit: 'cm', baseAreaLabel: `${a * b} cm²`},
+            label: pLabel,
+          },
         );
       }
-      if (item.includes('Kegel') || item.includes('Pyramide')) {
+      if (item.includes('Kegel')) {
+        const approxR = Number(Math.sqrt((a * b) / Math.PI).toFixed(1));
         return numericQuestion(
           `${item}: Grundfläche ${a * b} cm², Höhe ${h} cm`,
           (a * b * h) / 3,
@@ -1544,6 +1628,29 @@ export function generateTopicQuestion(category: string, item: string, i: number)
           `${a * b} · ${h} ÷ 3 = ${(a * b * h) / 3} cm³.`,
           i,
           3,
+          {
+            kind: 'solid3d',
+            solid: 'cone',
+            dimensions: {r: Math.max(1.5, approxR), h, unit: 'cm', baseAreaLabel: `${a * b} cm²`},
+            label: 'Kegel',
+          },
+        );
+      }
+      if (item.includes('Pyramide')) {
+        return numericQuestion(
+          `${item}: Grundfläche ${a * b} cm², Höhe ${h} cm`,
+          (a * b * h) / 3,
+          ' cm³',
+          'Pyramiden- und Kegelvolumen sind Grundfläche mal Höhe geteilt durch 3.',
+          `${a * b} · ${h} ÷ 3 = ${(a * b * h) / 3} cm³.`,
+          i,
+          3,
+          {
+            kind: 'solid3d',
+            solid: 'squarePyramid',
+            dimensions: {a, b, h, unit: 'cm', baseAreaLabel: `${a * b} cm²`},
+            label: 'Pyramide',
+          },
         );
       }
       return numericQuestion(
@@ -1554,6 +1661,12 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         `${a * b} · ${h} = ${a * b * h} cm³.`,
         i,
         6,
+        {
+          kind: 'solid3d',
+          solid: 'cuboid',
+          dimensions: {a, b, h, unit: 'cm', baseAreaLabel: `${a * b} cm²`},
+          label: 'Quader',
+        },
       );
     }
     return buildQuestion(
@@ -1564,6 +1677,14 @@ export function generateTopicQuestion(category: string, item: string, i: number)
       'Ein Würfel hat oben, unten und vier Seitenflächen.',
       'Ein Würfel hat sechs Flächen, acht Ecken und zwölf Kanten.',
       i,
+      {
+        kind: 'solid3d',
+        solid: 'cube',
+        dimensions: {a: 4, unit: 'cm'},
+        label: 'Würfel',
+        showDimensions: false,
+        hideFaceTotal: true,
+      },
     );
   }
   if (category === 'Kopfrechnen' || category === 'Schriftliches Rechnen') {

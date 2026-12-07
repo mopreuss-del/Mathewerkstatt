@@ -144,6 +144,311 @@
       },
       "required": ["uid", "grantedBy", "createdAt"]
     },
+    "TeacherGrant": {
+      "title": "TeacherGrant",
+      "description": "Trusted RBAC document granting Teacher privileges to a specific user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "UID of the user granted teacher privileges.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "grantedBy": {
+          "type": "string",
+          "description": "UID of the administrator who appointed the teacher.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when teacher rights were granted."
+        }
+      },
+      "required": ["uid", "grantedBy", "createdAt"]
+    },
+    "Classroom": {
+      "title": "Classroom",
+      "description": "A school class managed by a teacher with a bounded roster of accepted student UIDs.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "notice": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "teacherUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teacherName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Bounded list (max 80) of student UIDs currently enrolled in this class."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "notice",
+        "teacherUid",
+        "teacherName",
+        "memberUids",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClassInvite": {
+      "title": "ClassInvite",
+      "description": "Invitation sent by a teacher to a student (looked up by username or displayName) to join a class. Keyed deterministically by classId_studentUid.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "classId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "teacherUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teacherName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "studentUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentUsername": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "studentDisplayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "declined"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "classId",
+        "className",
+        "teacherUid",
+        "teacherName",
+        "studentUid",
+        "studentUsername",
+        "studentDisplayName",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClassTest": {
+      "title": "ClassTest",
+      "description": "A math class test created by a teacher inside a classroom with fixed deterministic catalog question references.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "classId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "teacherUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "teacherName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "topics": {
+          "type": "array",
+          "description": "Selected TopicReference list (1-10)."
+        },
+        "questions": {
+          "type": "array",
+          "description": "Fixed question reference list (1-30) with category, item, and questionIndex."
+        },
+        "timeLimitMinutes": {
+          "type": "integer",
+          "description": "Optional time limit in minutes (0 = unlimited, max 120)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "closed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "classId",
+        "className",
+        "teacherUid",
+        "teacherName",
+        "title",
+        "description",
+        "topics",
+        "questions",
+        "timeLimitMinutes",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClassTestSubmission": {
+      "title": "ClassTestSubmission",
+      "description": "Immutable student submission for a class test keyed by student UID.",
+      "type": "object",
+      "properties": {
+        "studentUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentUsername": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "studentDisplayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "answers": {
+          "type": "array",
+          "description": "Chosen answer index (or -1 if skipped) for each question in the test."
+        },
+        "correctCount": {
+          "type": "integer"
+        },
+        "totalCount": {
+          "type": "integer"
+        },
+        "scorePercent": {
+          "type": "integer"
+        },
+        "grade": {
+          "type": "integer",
+          "description": "German school grade 1-6."
+        },
+        "durationSeconds": {
+          "type": "integer"
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "studentUid",
+        "studentUsername",
+        "studentDisplayName",
+        "answers",
+        "correctCount",
+        "totalCount",
+        "scorePercent",
+        "grade",
+        "durationSeconds",
+        "submittedAt"
+      ]
+    },
     "PlatformSettings": {
       "title": "PlatformSettings",
       "description": "Global platform configuration and optional start-page announcement banner managed by admins.",
@@ -227,7 +532,7 @@
   "firestore": {
     "/users/{userId}": {
       "schema": {"$ref": "#/entities/UserAccount"},
-      "description": "Private user account profiles and learning progress keyed by Firebase Auth UID (no email PII stored)."
+      "description": "User account profiles and learning progress keyed by Firebase Auth UID (no email PII stored)."
     },
     "/nameClaims/{claimId}": {
       "schema": {"$ref": "#/entities/NameClaim"},
@@ -236,6 +541,26 @@
     "/admins/{userId}": {
       "schema": {"$ref": "#/entities/AdminGrant"},
       "description": "Trusted admin role documents checked by Firestore security rules."
+    },
+    "/teachers/{userId}": {
+      "schema": {"$ref": "#/entities/TeacherGrant"},
+      "description": "Trusted teacher role documents checked by Firestore security rules."
+    },
+    "/classes/{classId}": {
+      "schema": {"$ref": "#/entities/Classroom"},
+      "description": "Teacher-managed classrooms with bounded lists of enrolled student UIDs."
+    },
+    "/classes/{classId}/tests/{testId}": {
+      "schema": {"$ref": "#/entities/ClassTest"},
+      "description": "Class tests scoped to a parent classroom (Master Gate subcollection)."
+    },
+    "/classes/{classId}/tests/{testId}/submissions/{studentUid}": {
+      "schema": {"$ref": "#/entities/ClassTestSubmission"},
+      "description": "Immutable student test submissions keyed by student UID."
+    },
+    "/classInvites/{inviteId}": {
+      "schema": {"$ref": "#/entities/ClassInvite"},
+      "description": "Class invitations keyed by classId_studentUid."
     },
     "/settings/{settingId}": {
       "schema": {"$ref": "#/entities/PlatformSettings"},

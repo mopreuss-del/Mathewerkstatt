@@ -54,6 +54,7 @@ interface AuthModalProps {
   mode: AuthModalMode;
   onChangeMode: (mode: AuthModalMode) => void;
   onClose: () => void;
+  onOpenTeacherPanel?: () => void;
   onOpenAdminPanel?: () => void;
   onNotify: (message: string) => void;
 }
@@ -69,6 +70,7 @@ export function AuthModal({
   mode,
   onChangeMode,
   onClose,
+  onOpenTeacherPanel,
   onOpenAdminPanel,
   onNotify,
 }: AuthModalProps) {
@@ -997,6 +999,22 @@ export function AuthModal({
               </div>
             </div>
 
+            {user.role === 'lehrer' && onOpenTeacherPanel && (
+              <div className="bg-indigo-soft/60 border border-indigo-math/25 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="inline-flex items-center gap-2 text-xs font-semibold text-ink">
+                  <GraduationCap className="w-4 h-4 text-indigo-math" aria-hidden="true" />
+                  <span>Lehrer-Bereich · Klassen, Einladungen & Tests</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenTeacherPanel}
+                  className="h-8 px-3 rounded-lg bg-indigo-math text-white hover:opacity-90 text-xs font-semibold whitespace-nowrap transition-opacity"
+                >
+                  Lehrer-Panel öffnen ↗
+                </button>
+              </div>
+            )}
+
             {user.role === 'admin' && (
               <div className="bg-canvas border border-accent/25 rounded-xl p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1004,7 +1022,7 @@ export function AuthModal({
                     <Shield className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
                     <span>Admin-Bereich · Ränge verwalten</span>
                   </span>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => void loadManagedAccounts()}
@@ -1017,13 +1035,22 @@ export function AuthModal({
                       />
                       <span>Aktualisieren</span>
                     </button>
+                    {onOpenTeacherPanel && (
+                      <button
+                        type="button"
+                        onClick={onOpenTeacherPanel}
+                        className="h-7 px-2.5 rounded-lg border border-indigo-math/30 bg-indigo-soft text-indigo-math hover:bg-indigo-soft/80 text-[11px] font-semibold whitespace-nowrap transition-colors"
+                      >
+                        Lehrer-Panel ↗
+                      </button>
+                    )}
                     {onOpenAdminPanel && (
                       <button
                         type="button"
                         onClick={onOpenAdminPanel}
                         className="h-7 px-2.5 rounded-lg bg-ink text-white hover:bg-ink/90 text-[11px] font-semibold whitespace-nowrap transition-colors"
                       >
-                        Großes Admin-Panel ↗
+                        Admin-Panel ↗
                       </button>
                     )}
                   </div>

@@ -1,5 +1,45 @@
 export type CategoryTint = 'indigo' | 'emerald' | 'terracotta' | 'slate';
 
+export type SolidKind =
+  | 'cube'
+  | 'cuboid'
+  | 'triangularPrism'
+  | 'pentagonalPrism'
+  | 'hexagonalPrism'
+  | 'tetrahedron'
+  | 'squarePyramid'
+  | 'cylinder'
+  | 'cone'
+  | 'coneFrustum'
+  | 'pyramidFrustum'
+  | 'sphere'
+  | 'doubleCube'
+  | 'lComposite';
+
+export interface SolidDimensions {
+  a?: number;
+  b?: number;
+  h?: number;
+  r?: number;
+  R?: number;
+  unit?: string;
+  baseAreaLabel?: string;
+  unknownDimension?: 'a' | 'b' | 'h' | 'r' | 'R';
+}
+
+export interface Solid3DSpec {
+  kind: 'solid3d';
+  solid: SolidKind;
+  dimensions: SolidDimensions;
+  label?: string;
+  initialUnfold?: number;
+  initialXray?: boolean;
+  showDimensions?: boolean;
+  unitGrid?: number;
+  hideFaceTotal?: boolean;
+  allowExplorerLink?: boolean;
+}
+
 export type MathVisualSpec =
   | {
       kind: 'fraction';
@@ -8,6 +48,56 @@ export type MathVisualSpec =
       secondNumerator?: number;
       secondDenominator?: number;
       label?: string;
+    }
+  | {
+      kind: 'fractionPie';
+      numerator: number;
+      denominator: number;
+      label?: string;
+      hideValueLabel?: boolean;
+    }
+  | {
+      kind: 'fractionCompare';
+      leftNum: number;
+      leftDen: number;
+      rightNum: number;
+      rightDen: number;
+      label?: string;
+      hideRightLabel?: boolean;
+    }
+  | {
+      kind: 'numberLine';
+      min: number;
+      max: number;
+      step: number;
+      marker: number;
+      markerLabel?: string;
+      secondMarker?: number;
+      secondLabel?: string;
+      caption?: string;
+    }
+  | {
+      kind: 'balanceScale';
+      leftX: number;
+      leftConst: number;
+      rightX: number;
+      rightConst: number;
+      caption?: string;
+    }
+  | {
+      kind: 'angle';
+      degrees: number;
+      label: string;
+      variant?: 'single' | 'supplementary' | 'vertical';
+      secondLabel?: string;
+    }
+  | {
+      kind: 'lShape';
+      outerW: string;
+      outerH: string;
+      cutW: string;
+      cutH: string;
+      showSplit?: boolean;
     }
   | {
       kind: 'rectangle';
@@ -52,6 +142,61 @@ export type MathVisualSpec =
       x: number;
       y: number;
       label: string;
+    }
+  | Solid3DSpec;
+
+export type TaskDifficulty = 'leicht' | 'mittel' | 'schwer';
+
+export type TaskTag =
+  | 'Rechnen'
+  | 'Alltag'
+  | 'Umkehraufgabe'
+  | 'Grafik'
+  | 'Fehlersuche'
+  | 'Vergleich'
+  | 'Einheiten'
+  | 'Konzept';
+
+export type TaskInputMode = 'choice' | 'input';
+
+export interface SolutionStep {
+  label: string;
+  math: string;
+}
+
+export type AnswerSpec =
+  | {
+      kind: 'number';
+      value: number;
+      tolerance?: number;
+      unit?: string;
+      prefix?: string;
+      placeholder?: string;
+      quickKeys?: string[];
+    }
+  | {
+      kind: 'fraction';
+      numerator: number;
+      denominator: number;
+      unit?: string;
+      allowDecimal?: boolean;
+      requireSimplified?: boolean;
+      placeholder?: string;
+      quickKeys?: string[];
+    }
+  | {
+      kind: 'piMultiple';
+      coefficient: number;
+      unit?: string;
+      placeholder?: string;
+      quickKeys?: string[];
+    }
+  | {
+      kind: 'text';
+      accepted: string[];
+      unit?: string;
+      placeholder?: string;
+      quickKeys?: string[];
     };
 
 export interface TopicCategory {
@@ -70,6 +215,13 @@ export interface MathQuestion {
   hint: string;
   explain: string;
   visual?: MathVisualSpec;
+  story?: string;
+  inputMode?: TaskInputMode;
+  answerSpec?: AnswerSpec;
+  tag?: TaskTag;
+  archetype?: string;
+  steps?: SolutionStep[];
+  difficulty?: TaskDifficulty;
 }
 
 export interface QuestionAnswerState {
@@ -77,6 +229,10 @@ export interface QuestionAnswerState {
   checked: boolean;
   hint: boolean;
   correct: boolean;
+  typedInput?: string;
+  revealedChoices?: boolean;
+  softNote?: string;
+  hasRecorded?: boolean;
 }
 
 export interface TopicReference {
@@ -164,3 +320,67 @@ export interface AdminAuditEntry {
 export type ActiveToolModal = 'formulas' | 'calculator' | null;
 export type AuthModalMode = 'login' | 'register' | 'profile' | null;
 export type LessonMode = 'practice' | 'exam' | 'teamquiz';
+
+export interface Classroom {
+  id: string;
+  name: string;
+  description: string;
+  notice: string;
+  teacherUid: string;
+  teacherName: string;
+  memberUids: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ClassInviteStatus = 'pending' | 'accepted' | 'declined';
+
+export interface ClassInvite {
+  id: string;
+  classId: string;
+  className: string;
+  teacherUid: string;
+  teacherName: string;
+  studentUid: string;
+  studentUsername: string;
+  studentDisplayName: string;
+  status: ClassInviteStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ClassTestQuestionRef {
+  category: string;
+  item: string;
+  questionIndex: number;
+}
+
+export interface ClassTest {
+  id: string;
+  classId: string;
+  className: string;
+  teacherUid: string;
+  teacherName: string;
+  title: string;
+  description: string;
+  topics: TopicReference[];
+  questions: ClassTestQuestionRef[];
+  timeLimitMinutes: number;
+  status: 'open' | 'closed';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ClassTestSubmission {
+  studentUid: string;
+  studentUsername: string;
+  studentDisplayName: string;
+  answers: number[];
+  correctCount: number;
+  totalCount: number;
+  scorePercent: number;
+  grade: number;
+  durationSeconds: number;
+  submittedAt: string;
+}
+

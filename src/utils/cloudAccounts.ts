@@ -1249,6 +1249,12 @@ export async function cloudAdminCreateUser(
         grantedBy: actorUid,
         createdAt: serverTimestamp(),
       });
+    } else if (payload.role === 'lehrer') {
+      batch.set(doc(db, 'teachers', secondaryUser.uid), {
+        uid: secondaryUser.uid,
+        grantedBy: actorUid,
+        createdAt: serverTimestamp(),
+      });
     }
 
     batch.set(
@@ -1407,6 +1413,20 @@ export async function cloudAdminUpdateUser(
           batch.delete(adminRef);
         }
       }
+
+      const teacherRef = doc(db, 'teachers', targetUserId);
+      const existingTeacher = await getDoc(teacherRef);
+      if (nextRole === 'lehrer') {
+        if (!existingTeacher.exists()) {
+          batch.set(teacherRef, {
+            uid: targetUserId,
+            grantedBy: actorUid,
+            createdAt: serverTimestamp(),
+          });
+        }
+      } else if (existingTeacher.exists()) {
+        batch.delete(teacherRef);
+      }
     }
 
     if (changes.length > 0) {
@@ -1460,7 +1480,8 @@ export async function cloudAdminDeleteUser(
     }
 
     const adminRef = doc(db, 'admins', targetUserId);
-    const adminSnap = await getDoc(adminRef);
+    const teacherRef = doc(db, 'teachers', targetUserId);
+    const [adminSnap, teacherSnap] = await Promise.all([getDoc(adminRef), getDoc(teacherRef)]);
 
     const batch = writeBatch(db);
     batch.delete(userRef);
@@ -1470,6 +1491,9 @@ export async function cloudAdminDeleteUser(
     }
     if (adminSnap.exists()) {
       batch.delete(adminRef);
+    }
+    if (teacherSnap.exists()) {
+      batch.delete(teacherRef);
     }
     batch.set(
       doc(collection(db, 'auditLog')),

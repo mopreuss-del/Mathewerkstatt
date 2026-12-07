@@ -1,4 +1,15 @@
-import {Home, ChevronRight, BookOpen, Shield, UserCog, X, Star} from 'lucide-react';
+import {
+  Home,
+  Box,
+  ChevronRight,
+  BookOpen,
+  GraduationCap,
+  Shield,
+  UserCog,
+  Users,
+  X,
+  Star,
+} from 'lucide-react';
 import {catalog, slug} from '../data/catalog';
 import {useAuth} from '../context/AuthContext';
 
@@ -6,11 +17,18 @@ interface TopicSidebarProps {
   isOpen: boolean;
   onClose: () => void;
   isDashboard: boolean;
+  isExplorerView?: boolean;
+  isClassesView?: boolean;
+  isTeacherView?: boolean;
   isAdminView?: boolean;
+  studentBadgeCount?: number;
   activeCategory: string;
   activeItem: string;
   searchQuery: string;
   onGoHome: () => void;
+  onOpenExplorer?: () => void;
+  onOpenClasses?: () => void;
+  onOpenTeacher?: () => void;
   onOpenAdmin?: () => void;
   onSelectTopic: (category: string, item: string) => void;
   onOpenFormulas: () => void;
@@ -21,11 +39,18 @@ export function TopicSidebar({
   isOpen,
   onClose,
   isDashboard,
+  isExplorerView = false,
+  isClassesView = false,
+  isTeacherView = false,
   isAdminView = false,
+  studentBadgeCount = 0,
   activeCategory,
   activeItem,
   searchQuery,
   onGoHome,
+  onOpenExplorer,
+  onOpenClasses,
+  onOpenTeacher,
   onOpenAdmin,
   onSelectTopic,
   onOpenFormulas,
@@ -33,6 +58,8 @@ export function TopicSidebar({
 }: TopicSidebarProps) {
   const {isAuthenticated, user, progress} = useAuth();
   const query = searchQuery.trim().toLocaleLowerCase('de');
+  const isSpecialView =
+    isDashboard || isExplorerView || isClassesView || isTeacherView || isAdminView;
 
   return (
     <>
@@ -80,6 +107,69 @@ export function TopicSidebar({
           <span>Übersicht</span>
         </button>
 
+        {onOpenExplorer && (
+          <button
+            type="button"
+            onClick={() => {
+              onOpenExplorer();
+              onClose();
+            }}
+            className={`mt-1 w-full rounded-xl px-3 py-2.5 flex items-center gap-2.5 text-sm font-semibold transition-colors whitespace-nowrap ${
+              isExplorerView
+                ? 'bg-indigo-soft text-indigo-math'
+                : 'text-ink-muted hover:bg-surface-muted/70 hover:text-ink'
+            }`}
+          >
+            <Box className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>3D-Entdecker</span>
+          </button>
+        )}
+
+        {isAuthenticated && onOpenClasses && (
+          <button
+            type="button"
+            onClick={() => {
+              onOpenClasses();
+              onClose();
+            }}
+            className={`mt-1 w-full rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 text-sm font-semibold transition-colors whitespace-nowrap ${
+              isClassesView
+                ? 'bg-accent-soft text-accent'
+                : 'text-ink-muted hover:bg-surface-muted/70 hover:text-ink'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2.5 min-w-0">
+              <Users className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">Meine Klassen</span>
+            </span>
+            {studentBadgeCount > 0 && (
+              <span className="min-w-5 h-5 px-1.5 rounded-full bg-accent text-white font-mono text-[11px] font-bold tabular-nums grid place-items-center shrink-0">
+                {studentBadgeCount}
+              </span>
+            )}
+          </button>
+        )}
+
+        {isAuthenticated &&
+          (user?.role === 'lehrer' || user?.role === 'admin') &&
+          onOpenTeacher && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenTeacher();
+                onClose();
+              }}
+              className={`mt-1 w-full rounded-xl px-3 py-2.5 flex items-center gap-2.5 text-sm font-semibold transition-colors whitespace-nowrap ${
+                isTeacherView
+                  ? 'bg-indigo-soft text-indigo-math'
+                  : 'text-ink-muted hover:bg-surface-muted/70 hover:text-ink'
+              }`}
+            >
+              <GraduationCap className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Lehrer-Panel</span>
+            </button>
+          )}
+
         {isAuthenticated && user?.role === 'admin' && onOpenAdmin && (
           <button
             type="button"
@@ -118,7 +208,7 @@ export function TopicSidebar({
             }
             const itemsToShow = matchingItems.length ? matchingItems : group.items;
             const shouldOpen =
-              (group.name === activeCategory && !isDashboard) || Boolean(query);
+              (group.name === activeCategory && !isSpecialView) || Boolean(query);
 
             return (
               <details
@@ -137,7 +227,7 @@ export function TopicSidebar({
                 <div className="pl-3 pr-1 py-1 space-y-0.5">
                   {itemsToShow.map((item) => {
                     const isSelected =
-                      !isDashboard &&
+                      !isSpecialView &&
                       group.name === activeCategory &&
                       item === activeItem;
                     const isBookmarked = progress.bookmarks.includes(slug(item));

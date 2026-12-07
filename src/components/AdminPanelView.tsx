@@ -2,13 +2,10 @@ import {useCallback, useEffect, useMemo, useState} from 'react';
 import {
   AlertCircle,
   ArrowLeft,
-  ArrowUpRight,
-  BarChart3,
-  BookOpen,
-  Check,
   Download,
   ExternalLink,
   FileText,
+  GraduationCap,
   KeyRound,
   Mail,
   Megaphone,
@@ -19,7 +16,6 @@ import {
   Shield,
   SlidersHorizontal,
   Trash2,
-  Trophy,
   UserPlus,
   Users,
   X,
@@ -40,11 +36,11 @@ import type {
 
 interface AdminPanelViewProps {
   onBackHome: () => void;
-  onSelectTopic: (category: string, item: string) => void;
+  onOpenTeacherPanel?: () => void;
   onNotify: (message: string) => void;
 }
 
-type AdminTab = 'accounts' | 'analytics' | 'platform' | 'audit';
+type AdminTab = 'accounts' | 'platform' | 'audit';
 type RoleFilter = 'all' | UserRole;
 type SortKey = 'username' | 'points' | 'solved' | 'newest';
 
@@ -89,7 +85,7 @@ function formatDateOnly(iso: string): string {
 
 export function AdminPanelView({
   onBackHome,
-  onSelectTopic,
+  onOpenTeacherPanel,
   onNotify,
 }: AdminPanelViewProps) {
   const {
@@ -112,6 +108,7 @@ export function AdminPanelView({
   const [loadingAudit, setLoadingAudit] = useState(false);
   const [panelError, setPanelError] = useState<string | null>(null);
   const [panelErrorCode, setPanelErrorCode] = useState<string | null>(null);
+  const [busyRoleId, setBusyRoleId] = useState<string | null>(null);
 
   // Accounts filter & create form
   const [searchText, setSearchText] = useState('');
@@ -125,7 +122,8 @@ export function AdminPanelView({
   const [newRole, setNewRole] = useState<UserRole>('schueler');
   const [createBusy, setCreateBusy] = useState(false);
 
-  // Selected user inspector
+  // Inline quick delete & inspector
+  const [rowDeleteConfirmId, setRowDeleteConfirmId] = useState<string | null>(null);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [editDisplayName, setEditDisplayName] = useState('');
   const [editWeeklyGoal, setEditWeeklyGoal] = useState(5);
@@ -146,7 +144,6 @@ export function AdminPanelView({
   const [annTitle, setAnnTitle] = useState(platformSettings.announcement.title);
   const [annMessage, setAnnMessage] = useState(platformSettings.announcement.message);
   const [settingsBusy, setSettingsBusy] = useState(false);
-  const [catalogFilter, setCatalogFilter] = useState('');
 
   // Audit filter & confirm clear
   const [auditFilter, setAuditFilter] = useState('');
@@ -207,34 +204,16 @@ export function AdminPanelView({
     let admins = 0;
     let teachers = 0;
     let students = 0;
-    let totalPoints = 0;
-    let totalSolved = 0;
-    let totalMistakes = 0;
     for (const acc of accounts) {
       if (acc.role === 'admin') admins++;
       else if (acc.role === 'lehrer') teachers++;
       else students++;
-      totalPoints += acc.points;
-      totalSolved += acc.solved;
-      totalMistakes += acc.mistakesCount;
     }
-    const avgPoints = accounts.length ? Math.round(totalPoints / accounts.length) : 0;
-    const totalCatalogTopics = catalog.reduce((s, c) => s + c.items.length, 0);
-    const totalCatalogQuestions = catalog.reduce(
-      (s, c) => s + c.items.reduce((qs, it) => qs + questionCount(c.name, it), 0),
-      0,
-    );
     return {
       totalAccounts: accounts.length,
       admins,
       teachers,
       students,
-      totalPoints,
-      totalSolved,
-      totalMistakes,
-      avgPoints,
-      totalCatalogTopics,
-      totalCatalogQuestions,
     };
   }, [accounts]);
 
@@ -250,82 +229,16 @@ export function AdminPanelView({
       );
     });
     return list.sort((a, b) => {
-      if (sortBy === 'points') return b.points - a.points || a.username.localeCompare(b.username, 'de');
-      if (sortBy === 'solved') return b.solved - a.solved || a.username.localeCompare(b.username, 'de');
+      if (sortBy === 'points')
+        return b.points - a.points || a.username.localeCompare(b.username, 'de');
+      if (sortBy === 'solved')
+        return b.solved - a.solved || a.username.localeCompare(b.username, 'de');
       if (sortBy === 'newest') return b.createdAt.localeCompare(a.createdAt);
       if (a.username.toLowerCase() === 'admin') return -1;
       if (b.username.toLowerCase() === 'admin') return 1;
       return a.username.localeCompare(b.username, 'de');
     });
   }, [accounts, searchText, roleFilter, sortBy]);
-
-  const leaderboard = useMemo(
-    () =>
-      [...accounts].sort(
-        (a, b) => b.points - a.points || b.solved - a.solved || a.username.localeCompare(b.username, 'de'),
-      ),
-    [accounts],
-  );
-
-  const categoryAnalytics = useMemo(() => {
-    return catalog.map((group) => {
-      const totalQuestions = group.items.reduce((s, it) => s + questionCount(group.name, it), 0);
-      let solvedAcrossClass = 0;
-      let mistakesAcrossClass = 0;
-      for (const acc of accounts) {
-        for (const it of group.items) {
-          solvedAcrossClass += Math.min(
-            questionCount(group.name, it),
-            acc.topicProgress[slug(it)] || 0,
-          );
-        }
-        for (const m of acc.mistakeLog) {
-          if (m.category === group.name) mistakesAcrossClass++;
-        }
-      }
-      const maxPossible = Math.max(1, totalQuestions * Math.max(1, accounts.length));
-      const pct = Math.min(100, Math.round((solvedAcrossClass / maxPossible) * 100));
-      return {
-        name: group.name,
-        topicsCount: group.items.length,
-        totalQuestions,
-        solvedAcrossClass,
-        mistakesAcrossClass,
-        pct,
-      };
-    });
-  }, [accounts]);
-
-  const mistakeHotspots = useMemo(() => {
-    const map = new Map<
-      string,
-      {category: string; item: string; questionIndex: number; count: number}
-    >();
-    for (const acc of accounts) {
-      for (const m of acc.mistakeLog) {
-        const key = `${m.category}::${m.item}::${m.questionIndex}`;
-        const cur = map.get(key);
-        if (cur) cur.count++;
-        else map.set(key, {...m, count: 1});
-      }
-    }
-    return Array.from(map.values())
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 12);
-  }, [accounts]);
-
-  const filteredCatalog = useMemo(() => {
-    const q = catalogFilter.trim().toLowerCase();
-    if (!q) return catalog;
-    return catalog
-      .map((g) => ({
-        ...g,
-        items: g.items.filter(
-          (it) => g.name.toLowerCase().includes(q) || it.toLowerCase().includes(q),
-        ),
-      }))
-      .filter((g) => g.items.length > 0);
-  }, [catalogFilter]);
 
   const filteredAudit = useMemo(() => {
     const q = auditFilter.trim().toLowerCase();
@@ -360,14 +273,16 @@ export function AdminPanelView({
 
   const handleQuickRoleChange = async (acc: AdminUserDetail, nextRole: UserRole) => {
     setPanelError(null);
+    setBusyRoleId(acc.id);
     const res = await adminUpdateUser(acc.id, {role: nextRole});
+    setBusyRoleId(null);
     if (!res.ok) {
       setPanelError(res.error);
       return;
     }
     setAccounts((prev) => prev.map((a) => (a.id === acc.id ? res.account : a)));
     void loadAudit();
-    onNotify(`Rang von @${acc.username} auf ${ROLE_LABELS[nextRole]} geändert.`);
+    onNotify(`${acc.displayName} (@${acc.username}) ist jetzt ${ROLE_LABELS[nextRole]}.`);
   };
 
   const handleCreateUserSubmit = async (e: React.FormEvent) => {
@@ -474,6 +389,7 @@ export function AdminPanelView({
     setPanelError(null);
     const res = await adminDeleteUser(target.id);
     setConfirmDeleteUserId(null);
+    setRowDeleteConfirmId(null);
     if (!res.ok) {
       setPanelError(res.error);
       return;
@@ -578,28 +494,40 @@ export function AdminPanelView({
             <span className="font-medium text-ink-muted">Admin-Panel</span>
           </div>
           <h1 className="font-display font-extrabold text-2xl sm:text-3xl tracking-tight text-ink">
-            Verwaltung & Klassensteuerung
+            Admin-Panel · Konten & Rollen
           </h1>
           <p className="text-sm text-ink-muted mt-1">
-            Konten, Ränge, Lernanalysen, Ankündigungen und Plattformregeln an einem Ort steuern.
+            Nutzer als Lehrer oder Admin ernennen, Konten löschen und globale Hinweise verwalten.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            void loadUsers();
-            void loadAudit();
-            onNotify('Daten aktualisiert.');
-          }}
-          className="h-10 px-3.5 rounded-xl border border-border bg-white hover:bg-surface-muted/60 text-xs font-semibold text-ink inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors"
-        >
-          <RefreshCw
-            className={`w-3.5 h-3.5 ${loadingAccounts ? 'animate-spin' : ''}`}
-            aria-hidden="true"
-          />
-          <span>Aktualisieren</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onOpenTeacherPanel && (
+            <button
+              type="button"
+              onClick={onOpenTeacherPanel}
+              className="h-10 px-3.5 rounded-xl border border-indigo-math/30 bg-indigo-soft hover:bg-indigo-soft/80 text-xs font-semibold text-indigo-math inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+            >
+              <GraduationCap className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Zum Lehrer-Panel ↗</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              void loadUsers();
+              void loadAudit();
+              onNotify('Daten aktualisiert.');
+            }}
+            className="h-10 px-3.5 rounded-xl border border-border bg-white hover:bg-surface-muted/60 text-xs font-semibold text-ink inline-flex items-center gap-2 whitespace-nowrap transition-colors"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${loadingAccounts ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            <span>Aktualisieren</span>
+          </button>
+        </div>
       </section>
 
       {/* 4 Overview KPI Cards */}
@@ -609,43 +537,31 @@ export function AdminPanelView({
           <strong className="block font-display text-2xl font-extrabold text-ink tabular-nums">
             {summary.totalAccounts}
           </strong>
-          <span className="text-[11px] text-ink-muted mt-1 block tabular-nums">
-            {summary.admins} Admin · {summary.teachers} Lehrer · {summary.students} Schüler
-          </span>
+          <span className="text-[11px] text-ink-muted mt-1 block">In der Cloud gespeichert</span>
         </article>
 
         <article className="bg-white border border-border rounded-2xl p-4">
-          <span className="text-[11px] font-medium text-ink-subtle block mb-1">
-            Gelöste Aufgaben
-          </span>
-          <strong className="block font-display text-2xl font-extrabold text-ink tabular-nums">
-            {summary.totalSolved}
+          <span className="text-[11px] font-medium text-ink-subtle block mb-1">Admins</span>
+          <strong className="block font-display text-2xl font-extrabold text-accent tabular-nums">
+            {summary.admins}
           </strong>
-          <span className="text-[11px] text-ink-muted mt-1 block tabular-nums">
-            {summary.totalMistakes} offene Fehler im Log
-          </span>
+          <span className="text-[11px] text-ink-muted mt-1 block">Vollzugriff</span>
         </article>
 
         <article className="bg-white border border-border rounded-2xl p-4">
-          <span className="text-[11px] font-medium text-ink-subtle block mb-1">
-            Lernpunkte gesamt
-          </span>
-          <strong className="block font-display text-2xl font-extrabold text-ink tabular-nums">
-            {summary.totalPoints}
+          <span className="text-[11px] font-medium text-ink-subtle block mb-1">Lehrer</span>
+          <strong className="block font-display text-2xl font-extrabold text-indigo-math tabular-nums">
+            {summary.teachers}
           </strong>
-          <span className="text-[11px] text-ink-muted mt-1 block tabular-nums">
-            Ø {summary.avgPoints} Punkte pro Konto
-          </span>
+          <span className="text-[11px] text-ink-muted mt-1 block">Klassen & Tests</span>
         </article>
 
         <article className="bg-white border border-border rounded-2xl p-4">
-          <span className="text-[11px] font-medium text-ink-subtle block mb-1">Aufgabenpool</span>
+          <span className="text-[11px] font-medium text-ink-subtle block mb-1">Schüler</span>
           <strong className="block font-display text-2xl font-extrabold text-ink tabular-nums">
-            {summary.totalCatalogQuestions}
+            {summary.students}
           </strong>
-          <span className="text-[11px] text-ink-muted mt-1 block tabular-nums">
-            {catalog.length} Kategorien · {summary.totalCatalogTopics} Themen
-          </span>
+          <span className="text-[11px] text-ink-muted mt-1 block">Lernkonten</span>
         </article>
       </div>
 
@@ -661,19 +577,7 @@ export function AdminPanelView({
           }`}
         >
           <Users className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Konten & Ränge</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('analytics')}
-          className={`px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 ${
-            tab === 'analytics'
-              ? 'bg-white text-ink shadow-xs'
-              : 'text-ink-muted hover:text-ink'
-          }`}
-        >
-          <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Klassen-Analyse</span>
+          <span>Konten & Lehrer</span>
         </button>
         <button
           type="button"
@@ -737,7 +641,7 @@ export function AdminPanelView({
         </div>
       )}
 
-      {/* TAB 1: ACCOUNTS & ROLES */}
+      {/* TAB 1: ACCOUNTS, TEACHERS & DELETE */}
       {tab === 'accounts' && (
         <div className="space-y-4">
           <section className="bg-white border border-border rounded-2xl p-5 space-y-4">
@@ -782,9 +686,9 @@ export function AdminPanelView({
                   className="h-10 rounded-xl border border-border bg-canvas px-3 text-xs font-medium text-ink focus:outline-none focus:border-accent"
                 >
                   <option value="username">Sortieren: Name</option>
+                  <option value="newest">Sortieren: Neueste</option>
                   <option value="points">Sortieren: Punkte</option>
                   <option value="solved">Sortieren: Gelöst</option>
-                  <option value="newest">Sortieren: Neueste</option>
                 </select>
               </div>
 
@@ -795,7 +699,7 @@ export function AdminPanelView({
                   className="h-10 px-3.5 rounded-xl border border-border bg-white hover:bg-surface-muted/60 text-xs font-semibold text-ink inline-flex items-center gap-1.5 whitespace-nowrap"
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>CSV-Export</span>
+                  <span>CSV</span>
                 </button>
                 <button
                   type="button"
@@ -912,7 +816,7 @@ export function AdminPanelView({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-3 pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                   <span className="text-[11px] text-ink-subtle">
                     Ohne E-Mail erfolgt die Anmeldung per Benutzername & Passwort, mit E-Mail über
                     die E-Mail-Adresse.
@@ -937,21 +841,19 @@ export function AdminPanelView({
                     <th className="py-2.5 px-3">Rang</th>
                     <th className="py-2.5 px-3 text-right">Punkte</th>
                     <th className="py-2.5 px-3 text-right">Gelöst</th>
-                    <th className="py-2.5 px-3 text-right">Streak</th>
-                    <th className="py-2.5 px-3 text-right">Fehler</th>
-                    <th className="py-2.5 pl-3 text-right">Aktionen</th>
+                    <th className="py-2.5 pl-3 text-right">Schnellaktionen</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/70 text-xs">
                   {loadingAccounts && accounts.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-6 text-center text-ink-subtle">
+                      <td colSpan={5} className="py-6 text-center text-ink-subtle">
                         Konten werden geladen …
                       </td>
                     </tr>
                   ) : filteredAccounts.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-6 text-center text-ink-subtle">
+                      <td colSpan={5} className="py-6 text-center text-ink-subtle">
                         Keine Konten für diesen Filter gefunden.
                       </td>
                     </tr>
@@ -959,7 +861,11 @@ export function AdminPanelView({
                     filteredAccounts.map((acc) => {
                       const isPrimaryAdmin =
                         acc.username.toLowerCase() === 'admin' && acc.role === 'admin';
+                      const isSelf = acc.id === user.id;
                       const isSelected = acc.id === selectedUserId;
+                      const isBusy = busyRoleId === acc.id;
+                      const canDelete = !isPrimaryAdmin && !isSelf;
+
                       return (
                         <tr
                           key={acc.id}
@@ -968,7 +874,14 @@ export function AdminPanelView({
                           }`}
                         >
                           <td className="py-2.5 pr-4">
-                            <div className="font-semibold text-ink">{acc.displayName}</div>
+                            <div className="font-semibold text-ink">
+                              {acc.displayName}
+                              {isSelf && (
+                                <span className="ml-1.5 text-[10px] font-medium text-ink-subtle">
+                                  (Du)
+                                </span>
+                              )}
+                            </div>
                             <div className="text-[11px] text-ink-subtle font-mono">
                               @{acc.username} · seit {formatDateOnly(acc.createdAt)}
                             </div>
@@ -983,10 +896,11 @@ export function AdminPanelView({
                               <select
                                 aria-label={`Rang für ${acc.username}`}
                                 value={acc.role}
+                                disabled={isBusy}
                                 onChange={(e) =>
                                   void handleQuickRoleChange(acc, e.target.value as UserRole)
                                 }
-                                className="h-8 rounded-lg border border-border bg-white px-2 text-xs font-semibold text-ink focus:outline-none focus:border-accent"
+                                className="h-8 rounded-lg border border-border bg-white px-2 text-xs font-semibold text-ink focus:outline-none focus:border-accent disabled:opacity-60"
                               >
                                 <option value="schueler">Schüler</option>
                                 <option value="lehrer">Lehrer</option>
@@ -1000,26 +914,74 @@ export function AdminPanelView({
                           <td className="py-2.5 px-3 text-right font-mono tabular-nums text-ink-muted">
                             {acc.solved}
                           </td>
-                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-ink-muted">
-                            {acc.streakDays}d
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-ink-muted">
-                            {acc.mistakesCount}
-                          </td>
                           <td className="py-2.5 pl-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setSelectedUserId(isSelected ? null : acc.id)
-                              }
-                              className={`h-8 px-3 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap ${
-                                isSelected
-                                  ? 'bg-ink text-white border-ink'
-                                  : 'bg-white border-border text-ink hover:bg-surface-muted/70'
-                              }`}
-                            >
-                              {isSelected ? 'Schließen' : 'Details'}
-                            </button>
+                            <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                              {!isPrimaryAdmin && acc.role === 'schueler' && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void handleQuickRoleChange(acc, 'lehrer')}
+                                  className="h-8 px-2.5 rounded-lg border border-indigo-math/30 bg-indigo-soft text-indigo-math hover:bg-indigo-soft/80 disabled:opacity-60 text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                                >
+                                  <GraduationCap className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>Als Lehrer</span>
+                                </button>
+                              )}
+                              {!isPrimaryAdmin && acc.role === 'lehrer' && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void handleQuickRoleChange(acc, 'schueler')}
+                                  className="h-8 px-2.5 rounded-lg border border-border bg-white hover:bg-surface-muted disabled:opacity-60 text-[11px] font-medium text-ink-muted whitespace-nowrap"
+                                >
+                                  Zu Schüler
+                                </button>
+                              )}
+
+                              {canDelete &&
+                                (rowDeleteConfirmId === acc.id ? (
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleDeleteUser(acc)}
+                                      className="h-8 px-2.5 rounded-lg bg-coral-err text-white text-[11px] font-semibold whitespace-nowrap"
+                                    >
+                                      Löschen?
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setRowDeleteConfirmId(null)}
+                                      className="h-8 px-2 rounded-lg border border-border text-[11px] text-ink-muted"
+                                    >
+                                      Nein
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setRowDeleteConfirmId(acc.id)}
+                                    title={`Konto @${acc.username} löschen`}
+                                    className="h-8 px-2.5 rounded-lg border border-red-200 text-coral-err hover:bg-coral-soft text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>Löschen</span>
+                                  </button>
+                                ))}
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSelectedUserId(isSelected ? null : acc.id)
+                                }
+                                className={`h-8 px-2.5 rounded-lg border text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                                  isSelected
+                                    ? 'bg-ink text-white border-ink'
+                                    : 'bg-white border-border text-ink hover:bg-surface-muted/70'
+                                }`}
+                              >
+                                {isSelected ? 'Schließen' : 'Details'}
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1063,7 +1025,6 @@ export function AdminPanelView({
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* Edit profile & password reset */}
                 <div className="space-y-4">
                   <form onSubmit={handleSaveSelectedProfile} className="space-y-3">
                     <h4 className="font-display font-bold text-sm text-ink">
@@ -1122,9 +1083,8 @@ export function AdminPanelView({
                       <span>Passwort-Reset-E-Mail senden</span>
                     </h4>
                     <p className="text-xs text-ink-muted leading-relaxed">
-                      Aus Datenschutzgründen werden E-Mail-Adressen nur in Firebase Authentication
-                      gespeichert. Gib die Adresse ein, um einen Reset-Link zu schicken, oder öffne
-                      die{' '}
+                      E-Mail-Adressen bleiben aus Datenschutzgründen in Firebase Authentication. Gib
+                      die Adresse ein oder öffne die{' '}
                       <a
                         href={FIREBASE_CONSOLE_USERS_URL}
                         target="_blank"
@@ -1161,7 +1121,6 @@ export function AdminPanelView({
                     </div>
                   </form>
 
-                  {/* Danger actions with inline confirmation */}
                   <div className="pt-4 border-t border-border flex flex-wrap items-center gap-2.5">
                     {confirmResetProgressId === selectedUser.id ? (
                       <div className="flex items-center gap-2">
@@ -1280,399 +1239,198 @@ export function AdminPanelView({
         </div>
       )}
 
-      {/* TAB 2: CLASS ANALYTICS & LEADERBOARD */}
-      {tab === 'analytics' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {/* Leaderboard */}
-          <section className="bg-white border border-border rounded-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display font-bold text-base text-ink inline-flex items-center gap-2">
-                <Trophy className="w-4 h-4 text-accent" aria-hidden="true" />
-                <span>Bestenliste (Punkte & Fleiß)</span>
-              </h2>
-              <span className="text-xs text-ink-subtle tabular-nums">
-                {leaderboard.length} Konten
-              </span>
-            </div>
-
-            {leaderboard.length === 0 ? (
-              <p className="text-xs text-ink-subtle py-4">Noch keine Konten vorhanden.</p>
-            ) : (
-              <div className="space-y-2.5">
-                {leaderboard.map((acc, idx) => {
-                  const maxPts = Math.max(1, leaderboard[0]?.points || 1);
-                  const barPct = Math.round((acc.points / maxPts) * 100);
-                  return (
-                    <div key={acc.id} className="space-y-1">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="truncate text-ink">
-                          <span className="font-mono tabular-nums text-ink-subtle mr-2">
-                            {idx + 1}.
-                          </span>
-                          <strong className="font-semibold">{acc.displayName}</strong>{' '}
-                          <span className="text-ink-subtle">
-                            · {ROLE_LABELS[acc.role]} · {acc.streakDays}d Streak
-                          </span>
-                        </span>
-                        <span className="font-mono tabular-nums font-semibold text-ink shrink-0">
-                          {acc.points} Pkt ({acc.solved})
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full rounded-full bg-surface-muted overflow-hidden">
-                        <div
-                          className="h-full bg-accent rounded-full transition-all"
-                          style={{width: `${Math.max(acc.points > 0 ? 4 : 0, barPct)}%`}}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* Common Mistake Hotspots */}
-          <section className="bg-white border border-border rounded-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display font-bold text-base text-ink inline-flex items-center gap-2">
-                <RotateCcw className="w-4 h-4 text-indigo-math" aria-hidden="true" />
-                <span>Häufige Fehler in der Klasse</span>
-              </h2>
-              <span className="text-xs text-ink-subtle tabular-nums">
-                {summary.totalMistakes} Einträge
-              </span>
-            </div>
-
-            {mistakeHotspots.length === 0 ? (
-              <div className="py-8 text-center space-y-1.5">
-                <Check className="w-5 h-5 text-emerald-ok mx-auto" aria-hidden="true" />
-                <p className="text-xs font-semibold text-ink">Keine offenen Fehlerhäufungen</p>
-                <p className="text-xs text-ink-muted">
-                  Sobald Lernende bei Aufgaben Fehler machen, erscheinen die Schwerpunkte hier.
-                </p>
-              </div>
-            ) : (
-              <div className="divide-y divide-border/70">
-                {mistakeHotspots.map((m) => (
-                  <div
-                    key={`${m.category}-${m.item}-${m.questionIndex}`}
-                    className="py-2.5 flex items-center justify-between gap-3 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <div className="font-semibold text-ink truncate">
-                        {m.category} · {m.item}
-                      </div>
-                      <div className="text-[11px] text-ink-muted font-mono tabular-nums">
-                        Aufgabe Nr. {m.questionIndex + 1} · {m.count}× offen
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onSelectTopic(m.category, m.item)}
-                      className="h-8 px-3 rounded-lg border border-border hover:bg-surface-muted text-xs font-semibold text-ink inline-flex items-center gap-1 whitespace-nowrap shrink-0"
-                    >
-                      <span>Öffnen</span>
-                      <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          {/* Category Coverage */}
-          <section className="bg-white border border-border rounded-2xl p-5 space-y-4 lg:col-span-2">
-            <h2 className="font-display font-bold text-base text-ink">
-              Themen-Abdeckung über alle Konten
-            </h2>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-border text-[11px] font-semibold text-ink-subtle">
-                    <th className="py-2 pr-4">Kategorie</th>
-                    <th className="py-2 px-3 text-right">Themen</th>
-                    <th className="py-2 px-3 text-right">Aufgaben</th>
-                    <th className="py-2 px-3 text-right">Klassen-Gelöst</th>
-                    <th className="py-2 px-3 text-right">Offene Fehler</th>
-                    <th className="py-2 pl-3 w-40">Abdeckung</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/70">
-                  {categoryAnalytics.map((cat) => (
-                    <tr key={cat.name} className="hover:bg-canvas">
-                      <td className="py-2.5 pr-4 font-semibold text-ink">{cat.name}</td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-ink-muted">
-                        {cat.topicsCount}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-ink-muted">
-                        {cat.totalQuestions}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-ink">
-                        {cat.solvedAcrossClass}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-ink-muted">
-                        {cat.mistakesAcrossClass}
-                      </td>
-                      <td className="py-2.5 pl-3">
-                        <div className="flex items-center gap-2">
-                          <div className="h-1.5 flex-1 rounded-full bg-surface-muted overflow-hidden">
-                            <div
-                              className="h-full bg-emerald-ok rounded-full"
-                              style={{width: `${cat.pct}%`}}
-                            />
-                          </div>
-                          <span className="font-mono tabular-nums text-[11px] text-ink-muted w-8 text-right">
-                            {cat.pct}%
-                          </span>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </div>
-      )}
-
-      {/* TAB 3: PLATFORM SETTINGS, ANNOUNCEMENTS & CATALOG */}
+      {/* TAB 2: PLATFORM SETTINGS & ANNOUNCEMENTS */}
       {tab === 'platform' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <form
-            onSubmit={handleSaveSettings}
-            className="bg-white border border-border rounded-2xl p-5 space-y-5"
-          >
-            <div className="flex items-center gap-2">
-              <Megaphone className="w-4 h-4 text-accent" aria-hidden="true" />
-              <h2 className="font-display font-bold text-base text-ink">
-                Klassen-Ankündigung & Plattformregeln
-              </h2>
-            </div>
+        <form
+          onSubmit={handleSaveSettings}
+          className="bg-white border border-border rounded-2xl p-5 space-y-5 max-w-2xl"
+        >
+          <div className="flex items-center gap-2">
+            <Megaphone className="w-4 h-4 text-accent" aria-hidden="true" />
+            <h2 className="font-display font-bold text-base text-ink">
+              Globale Ankündigung & Plattformregeln
+            </h2>
+          </div>
 
-            <div className="space-y-3">
-              <label className="flex items-center justify-between gap-3 text-xs font-semibold text-ink cursor-pointer">
-                <span>Ankündigungsbanner auf der Startseite anzeigen</span>
-                <input
-                  type="checkbox"
-                  checked={annEnabled}
-                  onChange={(e) => setAnnEnabled(e.target.checked)}
-                  className="w-4 h-4 rounded border-border accent-accent"
-                />
-              </label>
+          <div className="space-y-3">
+            <label className="flex items-center justify-between gap-3 text-xs font-semibold text-ink cursor-pointer">
+              <span>Ankündigungsbanner auf der Startseite anzeigen</span>
+              <input
+                type="checkbox"
+                checked={annEnabled}
+                onChange={(e) => setAnnEnabled(e.target.checked)}
+                className="w-4 h-4 rounded border-border accent-accent"
+              />
+            </label>
 
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAnnEnabled(true);
-                    setAnnTone('important');
-                    setAnnTitle('Klassenarbeit nächste Woche');
-                    setAnnMessage('Bitte übt diese Woche besonders Bruchregeln, Prozentwert und Pythagoras.');
-                  }}
-                  className="px-2.5 py-1.5 rounded-lg border border-border bg-canvas hover:bg-surface-muted text-[11px] font-medium text-ink"
-                >
-                  Vorlage: Klassenarbeit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAnnEnabled(true);
-                    setAnnTone('info');
-                    setAnnTitle('Teamquiz-Runde am Freitag');
-                    setAnnMessage('Macht euch in Zweierteams bereit für das große Mathe-Teamquiz.');
-                  }}
-                  className="px-2.5 py-1.5 rounded-lg border border-border bg-canvas hover:bg-surface-muted text-[11px] font-medium text-ink"
-                >
-                  Vorlage: Teamquiz
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAnnEnabled(false);
-                    setAnnTitle('');
-                    setAnnMessage('');
-                  }}
-                  className="px-2.5 py-1.5 rounded-lg border border-border bg-canvas hover:bg-surface-muted text-[11px] font-medium text-ink-muted"
-                >
-                  Leeren
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="sm:col-span-2">
-                  <label htmlFor="annTitle" className="block text-[11px] font-medium text-ink-muted mb-1">
-                    Überschrift
-                  </label>
-                  <input
-                    id="annTitle"
-                    type="text"
-                    maxLength={80}
-                    value={annTitle}
-                    onChange={(e) => setAnnTitle(e.target.value)}
-                    placeholder="z. B. Wochenaufgabe"
-                    className="w-full h-10 rounded-xl border border-border bg-canvas px-3 text-xs text-ink focus:outline-none focus:border-accent focus:bg-white"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="annTone" className="block text-[11px] font-medium text-ink-muted mb-1">
-                    Dringlichkeit
-                  </label>
-                  <select
-                    id="annTone"
-                    value={annTone}
-                    onChange={(e) => setAnnTone(e.target.value as PlatformAnnouncement['tone'])}
-                    className="w-full h-10 rounded-xl border border-border bg-canvas px-2.5 text-xs font-semibold text-ink focus:outline-none focus:border-accent"
-                  >
-                    <option value="info">Info</option>
-                    <option value="hint">Hinweis</option>
-                    <option value="important">Wichtig</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="annMsg" className="block text-[11px] font-medium text-ink-muted mb-1">
-                  Nachricht an alle Lernenden
-                </label>
-                <textarea
-                  id="annMsg"
-                  rows={3}
-                  maxLength={280}
-                  value={annMessage}
-                  onChange={(e) => setAnnMessage(e.target.value)}
-                  placeholder="Kurze Mitteilung für die Startseite …"
-                  className="w-full rounded-xl border border-border bg-canvas p-3 text-xs text-ink focus:outline-none focus:border-accent focus:bg-white resize-none"
-                />
-              </div>
-            </div>
-
-            <div className="pt-4 border-t border-border space-y-3">
-              <h3 className="font-display font-bold text-sm text-ink inline-flex items-center gap-1.5">
-                <Settings className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
-                <span>Zugang & Standardwerte</span>
-              </h3>
-
-              <label className="flex items-start justify-between gap-3 text-xs cursor-pointer">
-                <span>
-                  <strong className="block font-semibold text-ink">
-                    Selbst-Registrierung erlauben
-                  </strong>
-                  <span className="text-[11px] text-ink-muted">
-                    Wenn deaktiviert, kann nur noch das Admin-Konto neue Benutzer anlegen.
-                  </span>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={allowRegistration}
-                  onChange={(e) => setAllowRegistration(e.target.checked)}
-                  className="mt-1 w-4 h-4 rounded border-border accent-accent"
-                />
-              </label>
-
-              <label className="flex items-start justify-between gap-3 text-xs cursor-pointer">
-                <span>
-                  <strong className="block font-semibold text-ink">
-                    Gastmodus-Hinweis auf Startseite zeigen
-                  </strong>
-                  <span className="text-[11px] text-ink-muted">
-                    Erinnert unangemeldete Lernende dezent an das Erstellen eines Profils.
-                  </span>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={showGuestNotice}
-                  onChange={(e) => setShowGuestNotice(e.target.checked)}
-                  className="mt-1 w-4 h-4 rounded border-border accent-accent"
-                />
-              </label>
-
-              <div className="flex items-center justify-between gap-3">
-                <label htmlFor="defWeeklyGoal" className="text-xs font-semibold text-ink">
-                  Standard-Wochenziel für neue Konten
-                </label>
-                <input
-                  id="defWeeklyGoal"
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={defaultWeeklyGoal}
-                  onChange={(e) => setDefaultWeeklyGoal(Number(e.target.value) || 5)}
-                  className="w-20 h-9 rounded-xl border border-border bg-canvas px-3 font-mono tabular-nums text-xs text-ink text-right focus:outline-none focus:border-accent"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end pt-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
-                type="submit"
-                disabled={settingsBusy}
-                className="h-10 px-5 rounded-xl bg-ink text-white hover:bg-ink/90 disabled:opacity-60 text-xs font-semibold"
+                type="button"
+                onClick={() => {
+                  setAnnEnabled(true);
+                  setAnnTone('important');
+                  setAnnTitle('Klassenarbeit nächste Woche');
+                  setAnnMessage(
+                    'Bitte übt diese Woche besonders Bruchregeln, Prozentwert und Pythagoras.',
+                  );
+                }}
+                className="px-2.5 py-1.5 rounded-lg border border-border bg-canvas hover:bg-surface-muted text-[11px] font-medium text-ink"
               >
-                {settingsBusy ? 'Speichert …' : 'Einstellungen speichern'}
+                Vorlage: Klassenarbeit
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAnnEnabled(true);
+                  setAnnTone('info');
+                  setAnnTitle('Teamquiz-Runde am Freitag');
+                  setAnnMessage(
+                    'Macht euch in Zweierteams bereit für das große Mathe-Teamquiz.',
+                  );
+                }}
+                className="px-2.5 py-1.5 rounded-lg border border-border bg-canvas hover:bg-surface-muted text-[11px] font-medium text-ink"
+              >
+                Vorlage: Teamquiz
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAnnEnabled(false);
+                  setAnnTitle('');
+                  setAnnMessage('');
+                }}
+                className="px-2.5 py-1.5 rounded-lg border border-border bg-canvas hover:bg-surface-muted text-[11px] font-medium text-ink-muted"
+              >
+                Leeren
               </button>
             </div>
-          </form>
 
-          {/* Catalog Inspector */}
-          <section className="bg-white border border-border rounded-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display font-bold text-base text-ink inline-flex items-center gap-2">
-                <BookOpen className="w-4 h-4 text-indigo-math" aria-hidden="true" />
-                <span>Themenkatalog & Aufgabenzähler</span>
-              </h2>
-              <span className="text-xs text-ink-subtle tabular-nums">
-                {summary.totalCatalogQuestions} Aufgaben
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="annTitle"
+                  className="block text-[11px] font-medium text-ink-muted mb-1"
+                >
+                  Überschrift
+                </label>
+                <input
+                  id="annTitle"
+                  type="text"
+                  maxLength={80}
+                  value={annTitle}
+                  onChange={(e) => setAnnTitle(e.target.value)}
+                  placeholder="z. B. Wochenaufgabe"
+                  className="w-full h-10 rounded-xl border border-border bg-canvas px-3 text-xs text-ink focus:outline-none focus:border-accent focus:bg-white"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="annTone"
+                  className="block text-[11px] font-medium text-ink-muted mb-1"
+                >
+                  Dringlichkeit
+                </label>
+                <select
+                  id="annTone"
+                  value={annTone}
+                  onChange={(e) => setAnnTone(e.target.value as PlatformAnnouncement['tone'])}
+                  className="w-full h-10 rounded-xl border border-border bg-canvas px-2.5 text-xs font-semibold text-ink focus:outline-none focus:border-accent"
+                >
+                  <option value="info">Info</option>
+                  <option value="hint">Hinweis</option>
+                  <option value="important">Wichtig</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="annMsg"
+                className="block text-[11px] font-medium text-ink-muted mb-1"
+              >
+                Nachricht an alle Lernenden
+              </label>
+              <textarea
+                id="annMsg"
+                rows={3}
+                maxLength={280}
+                value={annMessage}
+                onChange={(e) => setAnnMessage(e.target.value)}
+                placeholder="Kurze Mitteilung für die Startseite …"
+                className="w-full rounded-xl border border-border bg-canvas p-3 text-xs text-ink focus:outline-none focus:border-accent focus:bg-white resize-none"
+              />
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-border space-y-3">
+            <h3 className="font-display font-bold text-sm text-ink inline-flex items-center gap-1.5">
+              <Settings className="w-3.5 h-3.5 text-ink-muted" aria-hidden="true" />
+              <span>Zugang & Standardwerte</span>
+            </h3>
+
+            <label className="flex items-start justify-between gap-3 text-xs cursor-pointer">
+              <span>
+                <strong className="block font-semibold text-ink">
+                  Selbst-Registrierung erlauben
+                </strong>
+                <span className="text-[11px] text-ink-muted">
+                  Wenn deaktiviert, können nur noch Admins neue Benutzer anlegen.
+                </span>
               </span>
-            </div>
+              <input
+                type="checkbox"
+                checked={allowRegistration}
+                onChange={(e) => setAllowRegistration(e.target.checked)}
+                className="mt-1 w-4 h-4 rounded border-border accent-accent"
+              />
+            </label>
 
-            <input
-              type="search"
-              value={catalogFilter}
-              onChange={(e) => setCatalogFilter(e.target.value)}
-              placeholder="Thema im Katalog filtern …"
-              aria-label="Thema im Katalog filtern"
-              className="w-full h-10 rounded-xl border border-border bg-canvas px-3 text-xs text-ink focus:outline-none focus:border-accent focus:bg-white"
-            />
+            <label className="flex items-start justify-between gap-3 text-xs cursor-pointer">
+              <span>
+                <strong className="block font-semibold text-ink">
+                  Gastmodus-Hinweis auf Startseite zeigen
+                </strong>
+                <span className="text-[11px] text-ink-muted">
+                  Erinnert unangemeldete Lernende dezent an das Erstellen eines Profils.
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={showGuestNotice}
+                onChange={(e) => setShowGuestNotice(e.target.checked)}
+                className="mt-1 w-4 h-4 rounded border-border accent-accent"
+              />
+            </label>
 
-            <div className="max-h-[420px] overflow-y-auto pr-1 space-y-3">
-              {filteredCatalog.map((group) => (
-                <div key={group.name} className="border-b border-border/70 pb-3 last:border-b-0">
-                  <div className="flex items-center justify-between text-xs font-bold text-ink mb-1.5">
-                    <span>{group.name}</span>
-                    <span className="font-mono tabular-nums text-[11px] font-normal text-ink-subtle">
-                      {group.items.length} Einheiten
-                    </span>
-                  </div>
-                  <div className="space-y-1">
-                    {group.items.map((item) => (
-                      <div
-                        key={item}
-                        className="flex items-center justify-between gap-2 text-xs py-1 px-2 rounded-lg hover:bg-canvas"
-                      >
-                        <span className="text-ink-muted truncate">{item}</span>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="font-mono tabular-nums text-[11px] text-ink-subtle">
-                            {questionCount(group.name, item)} Aufg.
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => onSelectTopic(group.name, item)}
-                            className="text-[11px] font-semibold text-accent hover:text-accent-hover whitespace-nowrap"
-                          >
-                            Starten ↗
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
+            <div className="flex items-center justify-between gap-3">
+              <label htmlFor="defWeeklyGoal" className="text-xs font-semibold text-ink">
+                Standard-Wochenziel für neue Konten
+              </label>
+              <input
+                id="defWeeklyGoal"
+                type="number"
+                min={1}
+                max={20}
+                value={defaultWeeklyGoal}
+                onChange={(e) => setDefaultWeeklyGoal(Number(e.target.value) || 5)}
+                className="w-20 h-9 rounded-xl border border-border bg-canvas px-3 font-mono tabular-nums text-xs text-ink text-right focus:outline-none focus:border-accent"
+              />
             </div>
-          </section>
-        </div>
+          </div>
+
+          <div className="flex justify-end pt-2">
+            <button
+              type="submit"
+              disabled={settingsBusy}
+              className="h-10 px-5 rounded-xl bg-ink text-white hover:bg-ink/90 disabled:opacity-60 text-xs font-semibold"
+            >
+              {settingsBusy ? 'Speichert …' : 'Einstellungen speichern'}
+            </button>
+          </div>
+        </form>
       )}
 
-      {/* TAB 4: AUDIT LOG */}
+      {/* TAB 3: AUDIT LOG */}
       {tab === 'audit' && (
         <section className="bg-white border border-border rounded-2xl p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
