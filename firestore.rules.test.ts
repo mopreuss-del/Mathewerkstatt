@@ -133,4 +133,18 @@ export const DIRTY_DOZEN_TESTS: SecurityTestCase[] = [
     payload: {progress: {points: 999999999, solved: -5}},
     expected: 'PERMISSION_DENIED',
   },
+  {
+    id: 13,
+    name: 'Existing admin with server-protected users/{uid}.role == "admin" listing /users via email/password',
+    collectionPath: '/users',
+    operation: 'list',
+    actor: {
+      uid: 'primary_admin_doc_with_role_admin',
+      email: 'mopreuss@outlook.de',
+      email_verified: false,
+      provider: 'password',
+    },
+    expected: 'ALLOW',
+  },
 ];
+

@@ -1,4 +1,9 @@
-import type {MathQuestion, MathVisualSpec, TopicCategory} from '../types/math';
+import type {MathQuestion, MathVisualSpec, TaskDifficulty, TopicCategory} from '../types/math';
+import {createRng} from '../utils/taskEngine';
+import {generateKoerperRound} from './generators/koerperTasks';
+import {generateFlaecheRound} from './generators/flaecheTasks';
+import {generateBruchRound} from './generators/bruchTasks';
+import {generateGleichungRound} from './generators/gleichungTasks';
 
 export const catalog: TopicCategory[] = [
   {
@@ -2318,8 +2323,38 @@ export function questionCount(category: string, item: string): number {
     : 6;
 }
 
-export function getQuestions(category: string, item: string): MathQuestion[] {
-  return Array.from({length: questionCount(category, item)}, (_, index) =>
-    generateTopicQuestion(category, item, index),
+export interface GetQuestionsOptions {
+  difficulty?: TaskDifficulty;
+  seed?: number;
+  count?: number;
+}
+
+const RICH_CATEGORIES = new Set(['Körper', 'Fläche', 'Bruch', 'Gleichung']);
+
+export function isRichCategory(category: string): boolean {
+  return RICH_CATEGORIES.has(category);
+}
+
+export function getQuestions(
+  category: string,
+  item: string,
+  options?: GetQuestionsOptions,
+): MathQuestion[] {
+  const difficulty: TaskDifficulty = options?.difficulty ?? 'mittel';
+  const seed = options?.seed ?? 0;
+
+  if (RICH_CATEGORIES.has(category)) {
+    const count = options?.count ?? Math.max(8, questionCount(category, item));
+    const rng = createRng(`${category}::${item}::${difficulty}::${seed}`);
+    if (category === 'Körper') return generateKoerperRound(item, difficulty, rng, count);
+    if (category === 'Fläche') return generateFlaecheRound(item, difficulty, rng, count);
+    if (category === 'Bruch') return generateBruchRound(item, difficulty, rng, count);
+    if (category === 'Gleichung') return generateGleichungRound(item, difficulty, rng, count);
+  }
+
+  const baseCount = options?.count ?? questionCount(category, item);
+  const offset = seed > 0 ? seed * Math.max(7, baseCount) : 0;
+  return Array.from({length: baseCount}, (_, index) =>
+    generateTopicQuestion(category, item, index + offset),
   );
 }

@@ -99,6 +99,8 @@ export function AdminPanelView({
     updatePlatformSettings,
     adminGetAuditLog,
     adminClearAuditLog,
+    resendVerificationEmail,
+    refreshVerification,
   } = useAuth();
 
   const [tab, setTab] = useState<AdminTab>('accounts');
@@ -109,6 +111,7 @@ export function AdminPanelView({
   const [panelError, setPanelError] = useState<string | null>(null);
   const [panelErrorCode, setPanelErrorCode] = useState<string | null>(null);
   const [busyRoleId, setBusyRoleId] = useState<string | null>(null);
+  const [recoveryBusy, setRecoveryBusy] = useState<'refresh' | 'resend' | null>(null);
 
   // Accounts filter & create form
   const [searchText, setSearchText] = useState('');
@@ -152,10 +155,12 @@ export function AdminPanelView({
   const loadUsers = useCallback(async () => {
     setLoadingAccounts(true);
     setPanelError(null);
+    setPanelErrorCode(null);
     const res = await adminListUsers();
     setLoadingAccounts(false);
     if (!res.ok) {
       setPanelError(res.error);
+      setPanelErrorCode(res.code ?? null);
       return;
     }
     setAccounts(res.users);
@@ -625,6 +630,47 @@ export function AdminPanelView({
                 <span>In Firebase Console aktivieren</span>
                 <ExternalLink className="w-3 h-3" aria-hidden="true" />
               </a>
+            )}
+            {panelErrorCode === 'permission-denied' && (
+              <div className="flex flex-wrap items-center gap-2 pl-6 pt-1">
+                <button
+                  type="button"
+                  disabled={recoveryBusy !== null}
+                  onClick={async () => {
+                    setRecoveryBusy('refresh');
+                    await refreshVerification();
+                    await Promise.all([loadUsers(), loadAudit()]);
+                    setRecoveryBusy(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-red-200 text-ink font-semibold hover:bg-surface-muted disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <RefreshCw
+                    className={`w-3 h-3 ${recoveryBusy === 'refresh' ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>Sitzung &amp; Daten neu laden</span>
+                </button>
+                {user.email && !user.emailVerified && (
+                  <button
+                    type="button"
+                    disabled={recoveryBusy !== null}
+                    onClick={async () => {
+                      setRecoveryBusy('resend');
+                      const res = await resendVerificationEmail();
+                      setRecoveryBusy(null);
+                      if (res.ok) {
+                        onNotify(`Bestätigungs-E-Mail an ${user.email} gesendet.`);
+                      } else {
+                        setPanelError(res.error);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-red-200 text-ink font-semibold hover:bg-surface-muted disabled:opacity-50 whitespace-nowrap shrink-0"
+                  >
+                    <Mail className="w-3 h-3" aria-hidden="true" />
+                    <span>Bestätigungs-E-Mail senden</span>
+                  </button>
+                )}
+              </div>
             )}
           </div>
           <button

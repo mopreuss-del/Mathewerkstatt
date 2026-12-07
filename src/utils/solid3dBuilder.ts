@@ -1937,13 +1937,25 @@ export function buildSolid3D(
 
   const getDimensionAnchors = (): DimensionAnchor3D[] => {
     if (!dimsVisible && !xrayEnabled) return [];
-    return dimAnchors.filter((a) => {
-      if (a.onlyXray && !xrayEnabled) return false;
-      if (!a.onlyXray && !dimsVisible) return false;
-      if (a.hideWhenUnfolded && unfoldValue >= 0.12) return false;
-      if (unfoldValue >= 0.12 && a.id !== 'a' && a.id !== 'r' && a.id !== 'G') return false;
-      return true;
-    });
+    const unknownKey = spec.dimensions?.unknownDimension;
+    return dimAnchors
+      .filter((a) => {
+        if (a.onlyXray && !xrayEnabled) return false;
+        if (!a.onlyXray && !dimsVisible) return false;
+        if (a.hideWhenUnfolded && unfoldValue >= 0.12) return false;
+        if (unfoldValue >= 0.12 && a.id !== 'a' && a.id !== 'r' && a.id !== 'G') return false;
+        return true;
+      })
+      .map((a) => {
+        if (unknownKey && a.id === unknownKey) {
+          return {
+            ...a,
+            text: `${unknownKey} = ?`,
+            accent: 'accent' as SemanticAccent,
+          };
+        }
+        return a;
+      });
   };
 
   const getFaceLabelAnchors = (): FaceLabelAnchor3D[] => {

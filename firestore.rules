@@ -50,9 +50,19 @@ service cloud.firestore {
         && request.auth.token.email.lower() == 'mopreuss@outlook.de';
     }
 
+    // Trusted Admin check: verified bootstrapped email, /admins grant, or immutable server-protected role field
     function isAdmin() {
       return isBootstrappedAdmin()
-        || (isCloudUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+        || (
+          isCloudUser()
+          && (
+            exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+            || (
+              exists(/databases/$(database)/documents/users/$(request.auth.uid))
+              && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+            )
+          )
+        );
     }
 
     // Trusted Teacher check: Admin, /teachers grant, or immutable server-protected role field

@@ -60,7 +60,10 @@ export const FIREBASE_CONSOLE_USERS_URL = `https://console.firebase.google.com/p
 export type CloudAuthErrorCode =
   | 'password-provider-disabled'
   | 'unauthorized-domain'
-  | 'quota';
+  | 'quota'
+  | 'permission-denied';
+
+export type CloudErrorContext = 'default' | 'admin-read' | 'admin-write' | 'name-claim';
 
 export type CloudAuthResult<T = void> =
   | (T extends void ? {ok: true} : {ok: true} & T)
@@ -344,7 +347,10 @@ function buildAuditPayload(
   };
 }
 
-export function mapFirebaseAuthError(error: unknown): {
+export function mapFirebaseAuthError(
+  error: unknown,
+  context: CloudErrorContext = 'default',
+): {
   ok: false;
   error: string;
   code?: CloudAuthErrorCode;
@@ -441,10 +447,35 @@ export function mapFirebaseAuthError(error: unknown): {
     };
   }
   if (isPermissionDeniedError(error)) {
+    if (context === 'admin-read') {
+      return {
+        ok: false,
+        code: 'permission-denied',
+        error:
+          'Zugriff auf die Admin-Daten von den Cloud-Sicherheitsregeln abgelehnt. Bitte lade die Sitzung neu oder prüfe deinen Kontostatus.',
+      };
+    }
+    if (context === 'admin-write') {
+      return {
+        ok: false,
+        code: 'permission-denied',
+        error:
+          'Diese Admin-Aktion wurde von den Cloud-Sicherheitsregeln abgelehnt. Prüfe deine Admin-Berechtigung oder lade die Sitzung neu.',
+      };
+    }
+    if (context === 'name-claim') {
+      return {
+        ok: false,
+        code: 'permission-denied',
+        error:
+          'Änderung von den Cloud-Sicherheitsregeln abgelehnt. Prüfe, ob der Benutzer- oder Anzeigename bereits vergeben ist.',
+      };
+    }
     return {
       ok: false,
+      code: 'permission-denied',
       error:
-        'Zugriff von den Cloud-Sicherheitsregeln abgelehnt. Prüfe deine Berechtigungen oder ob der Name bereits vergeben ist.',
+        'Zugriff von den Cloud-Sicherheitsregeln abgelehnt. Bitte prüfe deine Berechtigungen oder lade die Seite kurz neu.',
     };
   }
   return {
@@ -470,21 +501,25 @@ export async function syncBootstrappedAdminIfVerified(
   fbUser: FirebaseUser,
   docData: FirestoreUserDoc,
 ): Promise<FirestoreUserDoc> {
-  if (!isBootstrappedAdminAccount(fbUser)) {
+  const isBootstrap = isBootstrappedAdminAccount(fbUser);
+  const hasAdminRole = docData.role === 'admin';
+  if (!isBootstrap && !hasAdminRole) {
     return docData;
   }
   try {
     const adminRef = doc(db, 'admins', fbUser.uid);
     const adminSnap = await getDoc(adminRef);
-    const needsRoleUpgrade = docData.role !== 'admin';
+    const needsRoleUpgrade = isBootstrap && !hasAdminRole;
     const needsAdminDoc = !adminSnap.exists();
 
     if (!needsRoleUpgrade && !needsAdminDoc) {
       return docData;
     }
 
-    // Ensure Firestore receives an ID token with email_verified == true
-    await fbUser.getIdToken(true);
+    if (isBootstrap) {
+      // Ensure Firestore receives an ID token with email_verified == true
+      await fbUser.getIdToken(true);
+    }
 
     const batch = writeBatch(db);
     if (needsRoleUpgrade) {
@@ -501,10 +536,26 @@ export async function syncBootstrappedAdminIfVerified(
       });
     }
     await batch.commit();
-    return {...docData, role: 'admin'};
+    return needsRoleUpgrade ? {...docData, role: 'admin'} : docData;
   } catch (error) {
-    console.error('Admin bootstrap sync failed:', error);
+    console.error('Admin grant sync failed:', error);
     return docData;
+  }
+}
+
+async function refreshAdminSessionOnce(): Promise<boolean> {
+  const current = auth.currentUser;
+  if (!current) return false;
+  try {
+    await current.reload().catch(() => undefined);
+    await current.getIdToken(true);
+    const snap = await getDoc(doc(db, 'users', current.uid));
+    if (snap.exists()) {
+      await syncBootstrappedAdminIfVerified(current, snap.data() as FirestoreUserDoc);
+    }
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -1124,13 +1175,22 @@ export async function changeCloudOwnPassword(
 export async function cloudAdminListUsers(): Promise<
   CloudAuthResult<{users: AdminUserDetail[]}>
 > {
-  try {
+  const runQuery = async () => {
     const q = query(collection(db, 'users'), limit(500));
     const snap = await getDocs(q);
-    const users = snap.docs.map((d) => docToAdminDetail(d.data() as FirestoreUserDoc));
-    return {ok: true, users};
+    return snap.docs.map((d) => docToAdminDetail(d.data() as FirestoreUserDoc));
+  };
+  try {
+    return {ok: true, users: await runQuery()};
   } catch (error) {
-    return mapFirebaseAuthError(error);
+    if (isPermissionDeniedError(error) && (await refreshAdminSessionOnce())) {
+      try {
+        return {ok: true, users: await runQuery()};
+      } catch (retryError) {
+        return mapFirebaseAuthError(retryError, 'admin-read');
+      }
+    }
+    return mapFirebaseAuthError(error, 'admin-read');
   }
 }
 
@@ -1545,21 +1605,21 @@ export async function cloudAdminUpdateSettings(
 
     return {ok: true, settings: merged};
   } catch (error) {
-    return mapFirebaseAuthError(error);
+    return mapFirebaseAuthError(error, 'admin-write');
   }
 }
 
 export async function cloudAdminListAuditLog(): Promise<
   CloudAuthResult<{entries: AdminAuditEntry[]}>
 > {
-  try {
+  const runQuery = async () => {
     const q = query(
       collection(db, 'auditLog'),
       orderBy('createdAt', 'desc'),
       limit(200),
     );
     const snap = await getDocs(q);
-    const entries: AdminAuditEntry[] = snap.docs.map((d) => {
+    return snap.docs.map((d) => {
       const data = d.data() as Record<string, unknown>;
       return {
         id: d.id,
@@ -1571,9 +1631,18 @@ export async function cloudAdminListAuditLog(): Promise<
         details: typeof data.details === 'string' ? data.details : '',
       };
     });
-    return {ok: true, entries};
+  };
+  try {
+    return {ok: true, entries: await runQuery()};
   } catch (error) {
-    return mapFirebaseAuthError(error);
+    if (isPermissionDeniedError(error) && (await refreshAdminSessionOnce())) {
+      try {
+        return {ok: true, entries: await runQuery()};
+      } catch (retryError) {
+        return mapFirebaseAuthError(retryError, 'admin-read');
+      }
+    }
+    return mapFirebaseAuthError(error, 'admin-read');
   }
 }
 
