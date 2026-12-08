@@ -21,6 +21,7 @@ import {
   cloudListStudentClasses,
   cloudListStudentInvites,
 } from './utils/cloudClasses';
+import {resolveEffectiveGrade, type GradeFilterMode} from './data/gradeLevels';
 import type {
   ActiveToolModal,
   AuthModalMode,
@@ -40,12 +41,13 @@ type AppView =
   | 'admin';
 
 function MathewerkstattShell() {
-  const {user, isAuthenticated, streakStatus, setLastTopic} = useAuth();
+  const {user, isAuthenticated, guestGradeLevel, streakStatus, setLastTopic} = useAuth();
   const [view, setView] = useState<AppView>('dashboard');
   const [activeCategory, setActiveCategory] = useState<string>('Bruch');
   const [activeItem, setActiveItem] = useState<string>('Bruchregeln');
   const [lessonInitialMode, setLessonInitialMode] = useState<LessonMode | undefined>(undefined);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [gradeFilterMode, setGradeFilterMode] = useState<GradeFilterMode>('upTo');
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(false);
   const [toolModal, setToolModal] = useState<ActiveToolModal>(null);
   const [authModal, setAuthModal] = useState<AuthModalMode>(null);
@@ -59,6 +61,23 @@ function MathewerkstattShell() {
   const [pendingInvites, setPendingInvites] = useState<ClassInvite[]>([]);
   const [studentClasses, setStudentClasses] = useState<Classroom[]>([]);
   const [openTestsCount, setOpenTestsCount] = useState<number>(0);
+
+  const effectiveGradeInfo = useMemo(
+    () =>
+      resolveEffectiveGrade(
+        user?.role,
+        isAuthenticated ? user?.gradeLevel : guestGradeLevel,
+        studentClasses,
+      ),
+    [user?.role, user?.gradeLevel, isAuthenticated, guestGradeLevel, studentClasses],
+  );
+
+  // Reset to grade-filtered scope automatically whenever the effective grade changes
+  useEffect(() => {
+    if (effectiveGradeInfo.grade !== null) {
+      setGradeFilterMode('upTo');
+    }
+  }, [effectiveGradeInfo.grade, effectiveGradeInfo.sourceClassId]);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement>(null);
@@ -267,6 +286,9 @@ function MathewerkstattShell() {
             isTeacherView={view === 'teacher' && canAccessTeacher}
             isAdminView={view === 'admin' && canAccessAdmin}
             studentBadgeCount={pendingInvites.length + openTestsCount}
+            effectiveGradeInfo={effectiveGradeInfo}
+            gradeFilterMode={gradeFilterMode}
+            onChangeGradeFilterMode={setGradeFilterMode}
             activeCategory={activeCategory}
             activeItem={activeItem}
             searchQuery={searchQuery}
@@ -276,7 +298,7 @@ function MathewerkstattShell() {
             onOpenTeacher={() => openView('teacher')}
             onOpenAdmin={() => openView('admin')}
             onSelectTopic={(cat, itm) => handleSelectTopic(cat, itm)}
-            onOpenAuth={() => setAuthModal('login')}
+            onOpenAuth={() => setAuthModal(isAuthenticated ? 'profile' : 'login')}
           />
 
         <main
@@ -297,6 +319,9 @@ function MathewerkstattShell() {
           {showDashboardFallback && (
             <DashboardView
               searchQuery={searchQuery}
+              effectiveGradeInfo={effectiveGradeInfo}
+              gradeFilterMode={gradeFilterMode}
+              onChangeGradeFilterMode={setGradeFilterMode}
               onSelectTopic={(cat, itm) => handleSelectTopic(cat, itm)}
               onStartTeamQuiz={() =>
                 handleSelectTopic('Prüfungsgrundlagen', 'Teamquiz', 'teamquiz')
@@ -320,6 +345,7 @@ function MathewerkstattShell() {
               category={activeCategory}
               item={activeItem}
               initialMode={lessonInitialMode}
+              effectiveGradeLevel={effectiveGradeInfo.grade}
               onBackHome={handleGoHome}
               onOpenFormulas={() => setToolModal('formulas')}
               onNotify={notify}
@@ -424,6 +450,7 @@ function MathewerkstattShell() {
         mode={authModal}
         onChangeMode={setAuthModal}
         onClose={() => setAuthModal(null)}
+        effectiveGradeInfo={effectiveGradeInfo}
         onOpenTeacherPanel={
           canAccessTeacher
             ? () => {

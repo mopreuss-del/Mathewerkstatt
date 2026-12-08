@@ -14,6 +14,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {questionCount} from '../data/catalog';
+import {normalizeGradeLevel} from '../data/gradeLevels';
 import {db} from '../firebase';
 import {
   computeNameClaimId,
@@ -28,6 +29,7 @@ import type {
   ClassTestQuestionRef,
   ClassTestSubmission,
   Classroom,
+  GradeLevel,
   LearningProgress,
   TopicReference,
   UserRole,
@@ -111,6 +113,7 @@ function rawToClassroom(raw: Record<string, unknown>, id: string): Classroom {
     name: typeof raw.name === 'string' ? raw.name : 'Unbenannte Klasse',
     description: typeof raw.description === 'string' ? raw.description : '',
     notice: typeof raw.notice === 'string' ? raw.notice : '',
+    gradeLevel: normalizeGradeLevel(raw.gradeLevel),
     teacherUid: typeof raw.teacherUid === 'string' ? raw.teacherUid : '',
     teacherName: typeof raw.teacherName === 'string' ? raw.teacherName : 'Lehrkraft',
     memberUids: Array.isArray(raw.memberUids)
@@ -216,6 +219,7 @@ function rawToMemberDetail(raw: Record<string, unknown>, uid: string): AdminUser
     username: typeof raw.username === 'string' ? raw.username : uid,
     displayName: typeof raw.displayName === 'string' ? raw.displayName : 'Unbekannt',
     role,
+    gradeLevel: normalizeGradeLevel(raw.gradeLevel),
     createdAt: tsToIso(raw.createdAt),
     solved: progress.solved,
     points: progress.points,
@@ -278,10 +282,12 @@ export async function cloudCreateClassroom(payload: {
   teacherName: string;
   name: string;
   description?: string;
+  gradeLevel?: GradeLevel | null;
 }): Promise<CloudAuthResult<{classroom: Classroom}>> {
   const cleanName = payload.name.trim().slice(0, 60);
   const cleanDesc = (payload.description || '').trim().slice(0, 200);
   const cleanTeacherName = payload.teacherName.trim().slice(0, 40) || 'Lehrkraft';
+  const normalizedGrade = normalizeGradeLevel(payload.gradeLevel);
   if (!cleanName) {
     return {ok: false, error: 'Bitte gib einen Klassennamen ein (z. B. Klasse 7a).'};
   }
@@ -293,6 +299,7 @@ export async function cloudCreateClassroom(payload: {
       name: cleanName,
       description: cleanDesc,
       notice: '',
+      ...(normalizedGrade !== null ? {gradeLevel: normalizedGrade} : {}),
       teacherUid: payload.teacherUid,
       teacherName: cleanTeacherName,
       memberUids: [],
@@ -306,6 +313,7 @@ export async function cloudCreateClassroom(payload: {
         name: cleanName,
         description: cleanDesc,
         notice: '',
+        gradeLevel: normalizedGrade,
         teacherUid: payload.teacherUid,
         teacherName: cleanTeacherName,
         memberUids: [],
@@ -320,7 +328,13 @@ export async function cloudCreateClassroom(payload: {
 
 export async function cloudUpdateClassroom(
   classId: string,
-  patch: {name?: string; description?: string; notice?: string; memberUids?: string[]},
+  patch: {
+    name?: string;
+    description?: string;
+    notice?: string;
+    gradeLevel?: GradeLevel | null;
+    memberUids?: string[];
+  },
 ): Promise<CloudAuthResult<{classroom: Classroom}>> {
   try {
     const ref = doc(db, 'classes', classId);
@@ -339,6 +353,10 @@ export async function cloudUpdateClassroom(
     const nextNotice = (patch.notice !== undefined ? patch.notice : current.notice)
       .trim()
       .slice(0, 280);
+    const hasGradeUpdate = Object.prototype.hasOwnProperty.call(patch, 'gradeLevel');
+    const nextGrade = hasGradeUpdate
+      ? normalizeGradeLevel(patch.gradeLevel)
+      : normalizeGradeLevel(current.gradeLevel);
     const nextMembers = patch.memberUids
       ? Array.from(new Set(patch.memberUids)).slice(0, 80)
       : current.memberUids;
@@ -347,6 +365,7 @@ export async function cloudUpdateClassroom(
       name: nextName,
       description: nextDesc,
       notice: nextNotice,
+      ...(hasGradeUpdate ? {gradeLevel: nextGrade} : {}),
       memberUids: nextMembers,
       updatedAt: serverTimestamp(),
     });
@@ -358,6 +377,7 @@ export async function cloudUpdateClassroom(
         name: nextName,
         description: nextDesc,
         notice: nextNotice,
+        gradeLevel: nextGrade,
         memberUids: nextMembers,
         updatedAt: new Date().toISOString(),
       },

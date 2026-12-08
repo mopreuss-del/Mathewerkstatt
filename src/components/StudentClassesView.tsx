@@ -438,6 +438,11 @@ export function StudentClassesView({
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="font-display font-extrabold text-lg text-ink">{cls.name}</h3>
+                        {cls.gradeLevel && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-soft text-emerald-ok border border-emerald-200 text-[10px] font-semibold whitespace-nowrap">
+                            Jahrgang: Klasse {cls.gradeLevel}
+                          </span>
+                        )}
                         {canManageClass && (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-soft text-indigo-math border border-indigo-math/25 text-[10px] font-semibold whitespace-nowrap">
                             Lehrkraft · volle Rechte
@@ -446,6 +451,9 @@ export function StudentClassesView({
                       </div>
                       <p className="text-xs text-ink-muted mt-0.5">
                         Lehrkraft: {cls.teacherName} · {cls.memberUids.length} Mitglieder
+                        {cls.gradeLevel && user.role === 'schueler'
+                          ? ` · Themen & Aufgaben passen sich an Klasse ${cls.gradeLevel} an`
+                          : ''}
                         {cls.description ? ` · ${cls.description}` : ''}
                       </p>
                     </div>

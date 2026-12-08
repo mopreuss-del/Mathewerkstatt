@@ -42,9 +42,11 @@ import {
   isQuotaExceededError,
 } from '../firebase';
 import {computeStreakStatus, sanitizeDateKeys} from './streak';
+import {normalizeGradeLevel} from '../data/gradeLevels';
 import type {
   AdminAuditEntry,
   AdminUserDetail,
+  GradeLevel,
   LearningProgress,
   MistakeEntry,
   PlatformSettings,
@@ -115,6 +117,7 @@ interface FirestoreUserDoc {
   displayNameLower: string;
   displayNameClaimId: string;
   role: UserRole;
+  gradeLevel?: GradeLevel | null;
   authProvider: 'google' | 'password';
   createdAt?: Timestamp | string;
   updatedAt?: Timestamp | string;
@@ -268,11 +271,13 @@ function docToUserProfile(
     data.authProvider === 'google' ? 'google' : 'password';
   const realEmail =
     fbUser?.email && !isSyntheticEmail(fbUser.email) ? fbUser.email : null;
+  const gradeLevel = normalizeGradeLevel(data.gradeLevel);
   return {
     id: data.uid,
     username: data.username,
     displayName: data.displayName,
     role: normalizeRole(data.role),
+    gradeLevel,
     authProvider,
     email: realEmail,
     emailVerified: Boolean(realEmail && fbUser?.emailVerified),
@@ -288,6 +293,7 @@ function docToAdminDetail(data: FirestoreUserDoc): AdminUserDetail {
     username: data.username,
     displayName: data.displayName,
     role: normalizeRole(data.role),
+    gradeLevel: normalizeGradeLevel(data.gradeLevel),
     createdAt: timestampToIso(data.createdAt),
     solved: progress.solved,
     points: progress.points,
@@ -746,6 +752,7 @@ export async function registerWithEmailCloud(payload: {
   username: string;
   password: string;
   displayName?: string;
+  gradeLevel?: GradeLevel | null;
   initialProgress?: Partial<LearningProgress>;
 }): Promise<CloudAuthResult<{user: UserProfile; verificationSent: boolean; hasRealEmail: boolean}>> {
   const rawEmail = (payload.email || '').trim().toLowerCase();
@@ -822,6 +829,7 @@ export async function registerWithEmailCloud(payload: {
       settings.defaultWeeklyGoal,
     );
     const nowIso = new Date().toISOString();
+    const normalizedGrade = normalizeGradeLevel(payload.gradeLevel);
     const userPayload: FirestoreUserDoc = {
       uid: createdFbUser.uid,
       username: cleanUsername,
@@ -831,6 +839,7 @@ export async function registerWithEmailCloud(payload: {
       displayNameLower: displayLower,
       displayNameClaimId: displayClaimId,
       role: 'schueler',
+      ...(normalizedGrade !== null ? {gradeLevel: normalizedGrade} : {}),
       authProvider: 'password',
       progress,
     };
@@ -1062,7 +1071,7 @@ export async function saveCloudProgress(
 
 export async function updateCloudOwnProfile(
   fbUser: FirebaseUser,
-  payload: {displayName?: string; weeklyGoal?: number},
+  payload: {displayName?: string; weeklyGoal?: number; gradeLevel?: GradeLevel | null},
 ): Promise<CloudAuthResult<{user: UserProfile}>> {
   try {
     const loaded = await loadCloudUserProfile(fbUser);
@@ -1099,11 +1108,17 @@ export async function updateCloudOwnProfile(
           : currentProgress.weeklyGoal,
     };
 
+    const hasGradeUpdate = Object.prototype.hasOwnProperty.call(payload, 'gradeLevel');
+    const nextGrade = hasGradeUpdate
+      ? normalizeGradeLevel(payload.gradeLevel)
+      : normalizeGradeLevel(current.gradeLevel);
+
     const batch = writeBatch(db);
     batch.update(doc(db, 'users', fbUser.uid), {
       displayName: nextDisplay,
       displayNameLower: nextDisplayLower,
       displayNameClaimId: nextDisplayClaimId,
+      ...(hasGradeUpdate ? {gradeLevel: nextGrade} : {}),
       progress: nextProgress,
       updatedAt: serverTimestamp(),
     });
@@ -1133,6 +1148,7 @@ export async function updateCloudOwnProfile(
       displayName: nextDisplay,
       displayNameLower: nextDisplayLower,
       displayNameClaimId: nextDisplayClaimId,
+      gradeLevel: nextGrade,
       progress: nextProgress,
     };
     return {ok: true, user: docToUserProfile(updated, fbUser)};
@@ -1416,6 +1432,7 @@ export async function cloudTeacherCreateStudent(
     username: string;
     password: string;
     displayName?: string;
+    gradeLevel?: GradeLevel | null;
   },
 ): Promise<CloudAuthResult<{account: AdminUserDetail; verificationSent: boolean}>> {
   if (actorRole !== 'lehrer' && actorRole !== 'admin') {
@@ -1490,6 +1507,7 @@ export async function cloudTeacherCreateStudent(
 
     const progress = sanitizeProgressForFirestore(undefined, settings.defaultWeeklyGoal);
     const nowIso = new Date().toISOString();
+    const normalizedGrade = normalizeGradeLevel(payload.gradeLevel);
     const userPayload: FirestoreUserDoc = {
       uid: secondaryUser.uid,
       username: cleanUsername,
@@ -1499,6 +1517,7 @@ export async function cloudTeacherCreateStudent(
       displayNameLower: displayLower,
       displayNameClaimId: displayClaimId,
       role: 'schueler',
+      ...(normalizedGrade !== null ? {gradeLevel: normalizedGrade} : {}),
       authProvider: 'password',
       progress,
     };
@@ -1589,6 +1608,7 @@ export async function cloudAdminUpdateUser(
   payload: {
     displayName?: string;
     weeklyGoal?: number;
+    gradeLevel?: GradeLevel | null;
     role?: UserRole;
     resetProgress?: boolean;
   },
@@ -1632,10 +1652,17 @@ export async function cloudAdminUpdateUser(
       ? sanitizeProgressForFirestore({weeklyGoal: nextGoal}, nextGoal)
       : {...currentProgress, weeklyGoal: nextGoal};
 
+    const hasGradeUpdate = Object.prototype.hasOwnProperty.call(payload, 'gradeLevel');
+    const currentGrade = normalizeGradeLevel(current.gradeLevel);
+    const nextGrade = hasGradeUpdate ? normalizeGradeLevel(payload.gradeLevel) : currentGrade;
+
     const changes: string[] = [];
     if (nextRole !== current.role) changes.push(`Rang: ${current.role} → ${nextRole}`);
     if (nextDisplay !== current.displayName) {
       changes.push(`Name: „${current.displayName}“ → „${nextDisplay}“`);
+    }
+    if (hasGradeUpdate && nextGrade !== currentGrade) {
+      changes.push(`Jahrgang: ${nextGrade ? `Klasse ${nextGrade}` : 'Alle'}`);
     }
     if (nextGoal !== currentProgress.weeklyGoal) {
       changes.push(`Wochenziel: ${nextGoal}/Woche`);
@@ -1647,6 +1674,7 @@ export async function cloudAdminUpdateUser(
       displayName: nextDisplay,
       displayNameLower: nextDisplayLower,
       displayNameClaimId: nextDisplayClaimId,
+      ...(hasGradeUpdate ? {gradeLevel: nextGrade} : {}),
       role: nextRole,
       progress: nextProgress,
       updatedAt: serverTimestamp(),
@@ -1725,6 +1753,7 @@ export async function cloudAdminUpdateUser(
         displayName: nextDisplay,
         displayNameLower: nextDisplayLower,
         displayNameClaimId: nextDisplayClaimId,
+        gradeLevel: nextGrade,
         role: nextRole,
         progress: nextProgress,
       }),

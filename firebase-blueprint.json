@@ -57,6 +57,10 @@
           "description": "Role-based access rank assigned to the account.",
           "enum": ["admin", "lehrer", "schueler"]
         },
+        "gradeLevel": {
+          "type": "integer",
+          "description": "Optional personal school grade level (Klassenstufe 5 to 10, or null when unset)."
+        },
         "authProvider": {
           "type": "string",
           "description": "Sign-in method backing the account.",
@@ -194,6 +198,10 @@
         "notice": {
           "type": "string",
           "maxLength": 280
+        },
+        "gradeLevel": {
+          "type": "integer",
+          "description": "Optional class grade level (Jahrgang 5 to 10, or null when unset) automatically applied to all enrolled students."
         },
         "teacherUid": {
           "type": "string",

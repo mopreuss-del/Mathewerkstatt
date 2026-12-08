@@ -19,7 +19,8 @@ import {
   X,
 } from 'lucide-react';
 import {GlassSegmentedControl} from './GlassSegmentedControl';
-import type {AdminUserDetail, ClassInvite, Classroom} from '../types/math';
+import {GRADE_LEVELS, normalizeGradeLevel} from '../data/gradeLevels';
+import type {AdminUserDetail, ClassInvite, Classroom, GradeLevel} from '../types/math';
 
 export interface PendingNewStudentDraft {
   localId: string;
@@ -361,6 +362,7 @@ interface CreateClassWizardProps {
   onSubmit: (payload: {
     name: string;
     description: string;
+    gradeLevel: GradeLevel | null;
     inviteStudentIds: string[];
     newStudents: PendingNewStudentDraft[];
   }) => Promise<void>;
@@ -378,6 +380,7 @@ export function CreateClassWizard({
 }: CreateClassWizardProps) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [gradeLevel, setGradeLevel] = useState<GradeLevel | null>(null);
   const [setupMode, setSetupMode] = useState<'invite' | 'create'>('invite');
   const [search, setSearch] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -507,6 +510,7 @@ export function CreateClassWizard({
     await onSubmit({
       name: name.trim(),
       description: description.trim(),
+      gradeLevel,
       inviteStudentIds: selectedIds,
       newStudents: finalQueue,
     });
@@ -538,7 +542,7 @@ export function CreateClassWizard({
       </div>
 
       {/* Step 1: Class basics */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
           <label
             htmlFor="newClassName"
@@ -558,6 +562,27 @@ export function CreateClassWizard({
         </div>
         <div>
           <label
+            htmlFor="newClassGrade"
+            className="block text-[11px] font-medium text-ink-muted mb-1"
+          >
+            Jahrgang / Klassenstufe
+          </label>
+          <select
+            id="newClassGrade"
+            value={gradeLevel ?? ''}
+            onChange={(e) => setGradeLevel(normalizeGradeLevel(e.target.value))}
+            className="w-full h-10 rounded-xl glass-well px-3 text-xs font-medium text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
+          >
+            <option value="">Kein fester Jahrgang</option>
+            {GRADE_LEVELS.map((g) => (
+              <option key={g} value={g}>
+                Klasse {g}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label
             htmlFor="newClassDesc"
             className="block text-[11px] font-medium text-ink-muted mb-1"
           >
@@ -569,7 +594,7 @@ export function CreateClassWizard({
             maxLength={200}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="z. B. Schuljahr 2026/27 · Schwerpunkt Bruchrechnung"
+            placeholder="z. B. Schuljahr 2026/27 · Bruchrechnung"
             className="w-full h-10 rounded-xl glass-well px-3 text-xs text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
           />
         </div>

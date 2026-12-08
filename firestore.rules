@@ -177,6 +177,12 @@ service cloud.firestore {
         && (!('lastTopic' in p) || isValidTopicRef(p.lastTopic));
     }
 
+    function isValidOptionalGradeLevel(data) {
+      return !('gradeLevel' in data)
+        || data.gradeLevel == null
+        || (data.gradeLevel is int && data.gradeLevel >= 5 && data.gradeLevel <= 10);
+    }
+
     function isValidUserAccount(data, userId) {
       return data is map
         && data.keys().hasAll([
@@ -202,6 +208,7 @@ service cloud.firestore {
           'displayNameLower',
           'displayNameClaimId',
           'role',
+          'gradeLevel',
           'authProvider',
           'createdAt',
           'updatedAt',
@@ -219,6 +226,7 @@ service cloud.firestore {
         && data.displayNameLower == data.displayName.trim().lower()
         && isValidClaimId(data.displayNameClaimId)
         && data.role in ['admin', 'lehrer', 'schueler']
+        && isValidOptionalGradeLevel(data)
         && data.authProvider in ['google', 'password']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
@@ -261,6 +269,7 @@ service cloud.firestore {
           'name',
           'description',
           'notice',
+          'gradeLevel',
           'teacherUid',
           'teacherName',
           'memberUids',
@@ -271,6 +280,7 @@ service cloud.firestore {
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
         && data.description is string && data.description.size() <= 200
         && data.notice is string && data.notice.size() <= 280
+        && isValidOptionalGradeLevel(data)
         && isValidId(data.teacherUid)
         && data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 40
         && data.memberUids is list && data.memberUids.size() <= 80
@@ -530,13 +540,14 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['progress', 'updatedAt'])
           )
           ||
-          // Action 2: Owner updates own displayName (atomic uniqueness check) and/or weeklyGoal
+          // Action 2: Owner updates own displayName (atomic uniqueness check), gradeLevel, and/or weeklyGoal
           (
             isOwner(userId)
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName',
               'displayNameLower',
               'displayNameClaimId',
+              'gradeLevel',
               'progress',
               'updatedAt'
             ])
@@ -546,12 +557,13 @@ service cloud.firestore {
             )
           )
           ||
-          // Action 3: Admin edits profile, role, or resets progress (real primary admin protected from demotion)
+          // Action 3: Admin edits profile, gradeLevel, role, or resets progress (real primary admin protected from demotion)
           (
             incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName',
               'displayNameLower',
               'displayNameClaimId',
+              'gradeLevel',
               'role',
               'progress',
               'updatedAt'
@@ -699,13 +711,14 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action 1: Class teacher (creator or enrolled co-teacher) or Admin updates details / notice / roster
+          // Action 1: Class teacher (creator or enrolled co-teacher) or Admin updates details / notice / gradeLevel / roster
           (
             isClassManager(existing())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'name',
               'description',
               'notice',
+              'gradeLevel',
               'teacherName',
               'memberUids',
               'updatedAt'

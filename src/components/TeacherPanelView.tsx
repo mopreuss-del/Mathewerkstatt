@@ -27,6 +27,14 @@ import {
   X,
 } from 'lucide-react';
 import {catalog, getQuestions, questionCount, slug} from '../data/catalog';
+import {
+  GRADE_LEVELS,
+  formatGradeLabel,
+  formatGradeShort,
+  getTopicGradeLevel,
+  isTopicInGradeScope,
+  normalizeGradeLevel,
+} from '../data/gradeLevels';
 import {useAuth} from '../context/AuthContext';
 import {cloudListAllStudents, cloudTeacherCreateStudent} from '../utils/cloudAccounts';
 import {
@@ -64,6 +72,7 @@ import type {
   ClassTest,
   ClassTestSubmission,
   Classroom,
+  GradeLevel,
   TopicReference,
   UserRole,
 } from '../types/math';
@@ -193,7 +202,9 @@ export function TeacherPanelView({
   const [editClassName, setEditClassName] = useState('');
   const [editClassDesc, setEditClassDesc] = useState('');
   const [editClassNotice, setEditClassNotice] = useState('');
+  const [editClassGrade, setEditClassGrade] = useState<GradeLevel | null>(null);
   const [editClassBusy, setEditClassBusy] = useState(false);
+  const [quickGradeBusy, setQuickGradeBusy] = useState(false);
   const [confirmDeleteClassId, setConfirmDeleteClassId] = useState<string | null>(null);
 
   // Invite student state
@@ -209,6 +220,7 @@ export function TeacherPanelView({
   const [testDesc, setTestDesc] = useState('');
   const [selectedTopics, setSelectedTopics] = useState<TopicReference[]>([]);
   const [topicPickerFilter, setTopicPickerFilter] = useState('');
+  const [testPickerGradeOnly, setTestPickerGradeOnly] = useState(true);
   const [testQuestionCount, setTestQuestionCount] = useState(10);
   const [testTimeLimit, setTestTimeLimit] = useState(20);
   const [createTestBusy, setCreateTestBusy] = useState(false);
@@ -354,6 +366,8 @@ export function TeacherPanelView({
       setEditClassName(selectedClass.name);
       setEditClassDesc(selectedClass.description);
       setEditClassNotice(selectedClass.notice);
+      setEditClassGrade(normalizeGradeLevel(selectedClass.gradeLevel));
+      setTestPickerGradeOnly(Boolean(selectedClass.gradeLevel));
     }
   }, [selectedClass]);
 
@@ -545,18 +559,27 @@ export function TeacherPanelView({
 
   const filteredPickerCatalog = useMemo(() => {
     const q = topicPickerFilter.trim().toLocaleLowerCase('de');
-    if (!q) return catalog;
+    const classGrade = normalizeGradeLevel(selectedClass?.gradeLevel);
+    const applyGradeFilter = Boolean(classGrade && testPickerGradeOnly && !q);
     return catalog
+      .filter((g) => g.name !== 'Formelsammlung' && g.name !== 'Rechner')
       .map((g) => ({
         ...g,
-        items: g.items.filter(
-          (it) =>
-            g.name.toLocaleLowerCase('de').includes(q) ||
-            it.toLocaleLowerCase('de').includes(q),
-        ),
+        items: g.items.filter((it) => {
+          if (q) {
+            return (
+              g.name.toLocaleLowerCase('de').includes(q) ||
+              it.toLocaleLowerCase('de').includes(q)
+            );
+          }
+          if (applyGradeFilter) {
+            return isTopicInGradeScope(g.name, it, classGrade, 'upTo');
+          }
+          return true;
+        }),
       }))
       .filter((g) => g.items.length > 0);
-  }, [topicPickerFilter]);
+  }, [topicPickerFilter, selectedClass?.gradeLevel, testPickerGradeOnly]);
 
   const selectedTestStats = useMemo(() => {
     if (!selectedTest) return null;
@@ -621,6 +644,7 @@ export function TeacherPanelView({
   const handleCreateClass = async (payload: {
     name: string;
     description: string;
+    gradeLevel: GradeLevel | null;
     inviteStudentIds: string[];
     newStudents: PendingNewStudentDraft[];
   }) => {
@@ -631,6 +655,7 @@ export function TeacherPanelView({
       teacherName: user.displayName,
       name: payload.name,
       description: payload.description,
+      gradeLevel: payload.gradeLevel,
     });
     if (!res.ok) {
       setCreateClassBusy(false);
@@ -667,6 +692,7 @@ export function TeacherPanelView({
         displayName: draft.displayName,
         password: draft.password,
         email: draft.email || undefined,
+        gradeLevel: createdClass.gradeLevel ?? null,
       });
       if (!accRes.ok) {
         partialErrors.push(`Neues Konto @${draft.username}: ${accRes.error}`);
@@ -767,6 +793,26 @@ export function TeacherPanelView({
     );
   };
 
+  const handleQuickClassGradeChange = async (nextGrade: GradeLevel | null) => {
+    if (!selectedClass) return;
+    setPanelError(null);
+    setQuickGradeBusy(true);
+    const res = await cloudUpdateClassroom(selectedClass.id, {gradeLevel: nextGrade});
+    setQuickGradeBusy(false);
+    if (!res.ok) {
+      setPanelError(res.error);
+      return;
+    }
+    setClasses((prev) => prev.map((c) => (c.id === selectedClass.id ? res.classroom : c)));
+    setEditClassGrade(normalizeGradeLevel(res.classroom.gradeLevel));
+    onDataChanged?.();
+    onNotify(
+      res.classroom.gradeLevel
+        ? `Jahrgang für „${res.classroom.name}“ auf ${formatGradeLabel(res.classroom.gradeLevel)} gesetzt – alle Lernenden erhalten passende Aufgaben.`
+        : `Fester Jahrgang für „${res.classroom.name}“ aufgehoben.`,
+    );
+  };
+
   const handleSaveClassEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedClass) return;
@@ -776,6 +822,7 @@ export function TeacherPanelView({
       name: editClassName,
       description: editClassDesc,
       notice: editClassNotice,
+      gradeLevel: editClassGrade,
     });
     setEditClassBusy(false);
     if (!res.ok) {
@@ -784,6 +831,7 @@ export function TeacherPanelView({
     }
     setClasses((prev) => prev.map((c) => (c.id === selectedClass.id ? res.classroom : c)));
     setEditingClass(false);
+    onDataChanged?.();
     onNotify(`Klasse „${res.classroom.name}“ gespeichert.`);
   };
 
@@ -891,6 +939,7 @@ export function TeacherPanelView({
       displayName: payload.displayName,
       password: payload.password,
       email: payload.email || undefined,
+      gradeLevel: selectedClass.gradeLevel ?? null,
     });
     if (!accRes.ok) {
       setPanelError(accRes.error);
@@ -1423,16 +1472,23 @@ export function TeacherPanelView({
                         <strong className="font-display font-bold text-sm truncate">
                           {cls.name}
                         </strong>
-                        {cls.teacherUid !== user.id &&
-                          (cls.memberUids.includes(user.id) ? (
-                            <span className="px-1.5 py-0.5 rounded-md bg-indigo-soft text-indigo-math border border-indigo-math/25 text-[10px] font-semibold shrink-0 whitespace-nowrap">
-                              Co-Lehrkraft
+                        <div className="flex items-center gap-1 shrink-0">
+                          {cls.gradeLevel && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-emerald-soft text-emerald-ok border border-emerald-200 text-[10px] font-semibold whitespace-nowrap">
+                              {formatGradeShort(cls.gradeLevel)}
                             </span>
-                          ) : (
-                            <span className="text-[10px] font-medium text-ink-subtle shrink-0 truncate max-w-[110px]">
-                              {cls.teacherName}
-                            </span>
-                          ))}
+                          )}
+                          {cls.teacherUid !== user.id &&
+                            (cls.memberUids.includes(user.id) ? (
+                              <span className="px-1.5 py-0.5 rounded-md bg-indigo-soft text-indigo-math border border-indigo-math/25 text-[10px] font-semibold whitespace-nowrap">
+                                Co-Lehrkraft
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-medium text-ink-subtle truncate max-w-[100px]">
+                                {cls.teacherName}
+                              </span>
+                            ))}
+                        </div>
                       </div>
                       {cls.teacherUid !== user.id && cls.memberUids.includes(user.id) && (
                         <p className="text-[10px] text-ink-subtle truncate mt-0.5">
@@ -1486,6 +1542,11 @@ export function TeacherPanelView({
                       <h3 className="font-display font-extrabold text-xl text-ink">
                         {selectedClass.name}
                       </h3>
+                      {selectedClass.gradeLevel && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-soft text-emerald-ok border border-emerald-200 text-[11px] font-semibold whitespace-nowrap">
+                          {formatGradeLabel(selectedClass.gradeLevel)}
+                        </span>
+                      )}
                       {selectedClass.teacherUid !== user.id &&
                         selectedClass.memberUids.includes(user.id) && (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-soft text-indigo-math border border-indigo-math/25 text-[10px] font-semibold whitespace-nowrap">
@@ -1496,6 +1557,11 @@ export function TeacherPanelView({
                     {selectedClass.description && (
                       <p className="text-xs text-ink-muted mt-1">{selectedClass.description}</p>
                     )}
+                    <p className="text-[11px] text-ink-subtle mt-1">
+                      {selectedClass.gradeLevel
+                        ? `Alle Schüler in dieser Klasse erhalten automatisch Themen & Aufgaben bis ${formatGradeLabel(selectedClass.gradeLevel)}.`
+                        : 'Kein Klassen-Jahrgang gesetzt — Lernende nutzen ihre eigene Einstellung.'}
+                    </p>
                     {selectedClass.notice && !editingClass && (
                       <div className="mt-3 rounded-xl bg-indigo-soft border border-indigo-math/20 px-3.5 py-2.5 text-xs text-ink inline-flex items-start gap-2">
                         <Megaphone
@@ -1511,6 +1577,25 @@ export function TeacherPanelView({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <label className="inline-flex items-center gap-1.5 h-9 rounded-xl border border-border bg-white px-2.5 text-xs text-ink-muted">
+                      <GraduationCap className="w-3.5 h-3.5 text-emerald-ok shrink-0" aria-hidden="true" />
+                      <span className="sr-only">Jahrgang der Klasse ändern</span>
+                      <select
+                        value={selectedClass.gradeLevel ?? ''}
+                        disabled={quickGradeBusy}
+                        onChange={(e) =>
+                          void handleQuickClassGradeChange(normalizeGradeLevel(e.target.value))
+                        }
+                        className="bg-transparent text-xs font-semibold text-ink focus:outline-none cursor-pointer disabled:opacity-60"
+                      >
+                        <option value="">Jahrgang: Alle</option>
+                        {GRADE_LEVELS.map((g) => (
+                          <option key={g} value={g}>
+                            Klasse {g}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                     <button
                       type="button"
                       onClick={() => setEditingClass((v) => !v)}
@@ -1554,7 +1639,7 @@ export function TeacherPanelView({
                     onSubmit={handleSaveClassEdit}
                     className="bg-canvas border border-border rounded-xl p-4 space-y-3"
                   >
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
                         <label
                           htmlFor="editClassName"
@@ -1570,6 +1655,27 @@ export function TeacherPanelView({
                           onChange={(e) => setEditClassName(e.target.value)}
                           className="w-full h-10 rounded-xl border border-border bg-white px-3 text-xs text-ink focus:outline-none focus:border-accent"
                         />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="editClassGrade"
+                          className="block text-[11px] font-medium text-ink-muted mb-1"
+                        >
+                          Jahrgang für alle Schüler
+                        </label>
+                        <select
+                          id="editClassGrade"
+                          value={editClassGrade ?? ''}
+                          onChange={(e) => setEditClassGrade(normalizeGradeLevel(e.target.value))}
+                          className="w-full h-10 rounded-xl border border-border bg-white px-3 text-xs font-medium text-ink focus:outline-none focus:border-accent"
+                        >
+                          <option value="">Kein fester Jahrgang</option>
+                          {GRADE_LEVELS.map((g) => (
+                            <option key={g} value={g}>
+                              Klasse {g}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                       <div>
                         <label
@@ -2059,13 +2165,30 @@ export function TeacherPanelView({
                         </div>
                       )}
 
-                      <input
-                        type="search"
-                        value={topicPickerFilter}
-                        onChange={(e) => setTopicPickerFilter(e.target.value)}
-                        placeholder="Themen filtern (z. B. Bruch, Prozent, Gleichung) …"
-                        className="w-full h-9 rounded-xl border border-border bg-white px-3 text-xs text-ink focus:outline-none focus:border-accent"
-                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="search"
+                          value={topicPickerFilter}
+                          onChange={(e) => setTopicPickerFilter(e.target.value)}
+                          placeholder="Themen filtern (z. B. Bruch, Prozent, Gleichung) …"
+                          className="flex-1 min-w-[180px] h-9 rounded-xl border border-border bg-white px-3 text-xs text-ink focus:outline-none focus:border-accent"
+                        />
+                        {selectedClass.gradeLevel && (
+                          <button
+                            type="button"
+                            onClick={() => setTestPickerGradeOnly((v) => !v)}
+                            className={`h-9 px-3 rounded-xl border text-xs font-semibold whitespace-nowrap transition-colors ${
+                              testPickerGradeOnly
+                                ? 'bg-emerald-soft text-emerald-ok border-emerald-200'
+                                : 'bg-white text-ink-muted border-border hover:text-ink'
+                            }`}
+                          >
+                            {testPickerGradeOnly
+                              ? `Bis ${formatGradeLabel(selectedClass.gradeLevel)}`
+                              : 'Alle Jahrgänge'}
+                          </button>
+                        )}
+                      </div>
 
                       <div className="max-h-52 overflow-y-auto rounded-xl border border-border bg-white p-3 space-y-3">
                         {filteredPickerCatalog.map((group) => (
@@ -2078,18 +2201,28 @@ export function TeacherPanelView({
                                 const active = selectedTopics.some(
                                   (t) => t.category === group.name && t.item === item,
                                 );
+                                const topicGrade = getTopicGradeLevel(group.name, item);
                                 return (
                                   <button
                                     key={item}
                                     type="button"
                                     onClick={() => toggleTopicSelection(group.name, item)}
-                                    className={`px-2.5 py-1 rounded-lg border text-xs transition-colors ${
+                                    className={`px-2.5 py-1 rounded-lg border text-xs inline-flex items-center gap-1.5 transition-colors ${
                                       active
                                         ? 'bg-ink text-white border-ink font-semibold'
                                         : 'bg-canvas border-border text-ink-muted hover:text-ink hover:border-border-strong'
                                     }`}
                                   >
-                                    {item}
+                                    <span>{item}</span>
+                                    {topicGrade !== null && (
+                                      <span
+                                        className={`text-[10px] font-mono tabular-nums ${
+                                          active ? 'text-white/75' : 'text-ink-subtle'
+                                        }`}
+                                      >
+                                        {topicGrade}.
+                                      </span>
+                                    )}
                                   </button>
                                 );
                               })}

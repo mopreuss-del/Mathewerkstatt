@@ -83,7 +83,32 @@ interface AuthenticatedRequest extends Request {
   auth?: TokenPayload;
 }
 
-const PORT = 3000;
+function resolvePort(): number {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--port' && args[i + 1]) {
+      const n = Number(args[i + 1]);
+      if (Number.isInteger(n) && n > 0 && n <= 65535) return n;
+    } else if (arg.startsWith('--port=')) {
+      const n = Number(arg.slice('--port='.length));
+      if (Number.isInteger(n) && n > 0 && n <= 65535) return n;
+    }
+  }
+  const envPort = Number(process.env.PORT);
+  const nginxPort = Number(process.env.NGINX_PORT);
+  if (
+    Number.isInteger(envPort) &&
+    envPort > 0 &&
+    envPort <= 65535 &&
+    !(process.env.NODE_ENV !== 'production' && envPort === nginxPort)
+  ) {
+    return envPort;
+  }
+  return 3000;
+}
+
+const PORT = resolvePort();
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const STORE_PATH = path.resolve(DATA_DIR, 'users.json');
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
@@ -1349,12 +1374,15 @@ async function startServer(): Promise<void> {
   let viteInstance: {close: () => Promise<void>} | null = null;
 
   if (process.env.NODE_ENV !== 'production') {
+    const disableHmr = process.env.DISABLE_HMR === 'true';
     const viteReady = import('vite').then(({createServer: createViteServer}) =>
       createViteServer({
         server: {
           middlewareMode: true,
           allowedHosts: true,
-          hmr: process.env.DISABLE_HMR === 'true' ? false : {server: httpServer},
+          hmr: !disableHmr,
+          ws: disableHmr ? false : {server: httpServer},
+          watch: disableHmr ? null : {},
         },
         appType: 'spa',
       }),
@@ -1384,18 +1412,26 @@ async function startServer(): Promise<void> {
     });
   }
 
+  let shuttingDown = false;
   const shutdown = () => {
-    httpServer.close(() => {
-      if (viteInstance) {
-        void viteInstance.close().finally(() => process.exit(0));
-      } else {
-        process.exit(0);
-      }
+    if (shuttingDown) return;
+    shuttingDown = true;
+    setTimeout(() => process.exit(0), 2000).unref();
+    const closeHttp = new Promise<void>((resolve) => {
+      httpServer.close(() => resolve());
+      httpServer.closeIdleConnections?.();
+      httpServer.closeAllConnections?.();
     });
-    setTimeout(() => process.exit(0), 3000).unref();
+    const closeVite = viteInstance ? viteInstance.close().catch(() => undefined) : Promise.resolve();
+    void Promise.all([closeHttp, closeVite]).finally(() => process.exit(0));
   };
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);
+
+  httpServer.on('error', (err) => {
+    console.error('HTTP server failed to start:', err);
+    process.exit(1);
+  });
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Mathewerkstatt running on http://localhost:${PORT}`);

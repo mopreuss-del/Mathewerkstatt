@@ -28,7 +28,14 @@ import {
   isValidEmailFormat,
 } from '../utils/cloudAccounts';
 import {GlassSegmentedControl} from './GlassSegmentedControl';
-import type {AccountSummary, AuthModalMode, CategoryTint, UserRole} from '../types/math';
+import {
+  GRADE_LEVELS,
+  formatGradeLabel,
+  formatGradeShort,
+  normalizeGradeLevel,
+  type EffectiveGradeInfo,
+} from '../data/gradeLevels';
+import type {AccountSummary, AuthModalMode, CategoryTint, GradeLevel, UserRole} from '../types/math';
 
 const ROLE_META: Record<UserRole, {label: string; badgeClass: string}> = {
   admin: {
@@ -55,6 +62,7 @@ interface AuthModalProps {
   mode: AuthModalMode;
   onChangeMode: (mode: AuthModalMode) => void;
   onClose: () => void;
+  effectiveGradeInfo?: EffectiveGradeInfo;
   onOpenTeacherPanel?: () => void;
   onOpenAdminPanel?: () => void;
   onNotify: (message: string) => void;
@@ -71,6 +79,7 @@ export function AuthModal({
   mode,
   onChangeMode,
   onClose,
+  effectiveGradeInfo,
   onOpenTeacherPanel,
   onOpenAdminPanel,
   onNotify,
@@ -79,6 +88,7 @@ export function AuthModal({
     user,
     isAuthenticated,
     progress,
+    guestGradeLevel,
     platformSettings,
     loginWithGoogle,
     register,
@@ -97,6 +107,7 @@ export function AuthModal({
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [regGradeLevel, setRegGradeLevel] = useState<GradeLevel | null>(null);
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
   const [keepGuestProgress, setKeepGuestProgress] = useState(true);
@@ -108,6 +119,7 @@ export function AuthModal({
 
   const [editDisplayName, setEditDisplayName] = useState('');
   const [editGoal, setEditGoal] = useState(5);
+  const [editGradeLevel, setEditGradeLevel] = useState<GradeLevel | null>(null);
 
   const [passwordSectionOpen, setPasswordSectionOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -150,12 +162,14 @@ export function AuthModal({
     if (user) {
       setEditDisplayName(user.displayName);
       setEditGoal(user.progress.weeklyGoal);
+      setEditGradeLevel(normalizeGradeLevel(user.gradeLevel));
       if (user.role === 'admin') {
         void loadManagedAccounts();
       } else {
         setManagedAccounts([]);
       }
     } else {
+      setRegGradeLevel(normalizeGradeLevel(guestGradeLevel));
       setManagedAccounts([]);
     }
     closeRef.current?.focus();
@@ -164,7 +178,7 @@ export function AuthModal({
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [mode, user, onClose, loadManagedAccounts]);
+  }, [mode, user, guestGradeLevel, onClose, loadManagedAccounts]);
 
   const topicStats = useMemo(() => {
     return catalog.map((group) => {
@@ -319,6 +333,7 @@ export function AuthModal({
       username: trimmedUser,
       password,
       displayName: displayName.trim() || trimmedUser,
+      gradeLevel: regGradeLevel,
       keepGuestProgress,
     });
     setSubmitting(false);
@@ -395,13 +410,18 @@ export function AuthModal({
     const result = await updateProfile({
       displayName: editDisplayName.trim() || user?.username,
       weeklyGoal: editGoal,
+      gradeLevel: editGradeLevel,
     });
     setSubmitting(false);
     if (!result.ok) {
       setError(result.error);
       return;
     }
-    onNotify('Profil aktualisiert.');
+    onNotify(
+      editGradeLevel
+        ? `Profil aktualisiert (${formatGradeLabel(editGradeLevel)}).`
+        : 'Profil aktualisiert (alle Jahrgänge).',
+    );
     onClose();
   };
 
@@ -782,6 +802,31 @@ export function AuthModal({
               </span>
             </div>
 
+            <div>
+              <label
+                htmlFor="regGradeLevel"
+                className="block text-xs font-medium text-ink-muted mb-1"
+              >
+                Klassenstufe / Jahrgang (optional)
+              </label>
+              <select
+                id="regGradeLevel"
+                value={regGradeLevel ?? ''}
+                onChange={(e) => setRegGradeLevel(normalizeGradeLevel(e.target.value))}
+                className="w-full h-11 rounded-xl border border-border bg-canvas px-3 text-sm text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
+              >
+                <option value="">Alle Jahrgänge (noch nicht festgelegt)</option>
+                {GRADE_LEVELS.map((g) => (
+                  <option key={g} value={g}>
+                    Klasse {g}
+                  </option>
+                ))}
+              </select>
+              <span className="block text-[11px] text-ink-subtle mt-1">
+                Du kannst deine Klassenstufe jederzeit im Profil ändern.
+              </span>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label
@@ -895,6 +940,18 @@ export function AuthModal({
                     <RoleIcon role={user.role} className="w-3 h-3" />
                     <span>{ROLE_META[user.role].label}</span>
                   </span>
+                  {(effectiveGradeInfo?.grade ?? user.gradeLevel) && (
+                    <span
+                      className="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold bg-emerald-soft text-emerald-ok border border-emerald-200"
+                      title={
+                        effectiveGradeInfo?.source === 'class' && effectiveGradeInfo.sourceClassName
+                          ? `Übernommen aus ${effectiveGradeInfo.sourceClassName}`
+                          : 'Eigene Klassenstufe'
+                      }
+                    >
+                      {formatGradeShort(effectiveGradeInfo?.grade ?? user.gradeLevel)}
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-ink-subtle font-mono mt-0.5 truncate">@{user.username}</p>
                 {user.email && (
@@ -1196,6 +1253,46 @@ export function AuthModal({
                     className="w-full h-10 rounded-xl border border-border bg-canvas px-3 font-mono text-sm tabular-nums text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
                   />
                 </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="profileGradeLevel"
+                  className="block text-xs font-medium text-ink-muted"
+                >
+                  Klassenstufe / Jahrgang
+                </label>
+                <select
+                  id="profileGradeLevel"
+                  value={editGradeLevel ?? ''}
+                  onChange={(e) => setEditGradeLevel(normalizeGradeLevel(e.target.value))}
+                  className="w-full h-10 rounded-xl border border-border bg-canvas px-3 text-sm text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
+                >
+                  <option value="">Alle Jahrgänge (nicht festgelegt)</option>
+                  {GRADE_LEVELS.map((g) => (
+                    <option key={g} value={g}>
+                      Klasse {g}
+                    </option>
+                  ))}
+                </select>
+                {effectiveGradeInfo?.source === 'class' &&
+                effectiveGradeInfo.grade &&
+                effectiveGradeInfo.sourceClassName ? (
+                  <p className="text-[11px] text-emerald-ok bg-emerald-soft/70 border border-emerald-200 rounded-lg px-2.5 py-1.5 leading-relaxed">
+                    <strong className="font-semibold">
+                      Klassen-Jahrgang aktiv ({formatGradeLabel(effectiveGradeInfo.grade)}):
+                    </strong>{' '}
+                    Deine Lehrkraft hat für „{effectiveGradeInfo.sourceClassName}“{' '}
+                    {formatGradeLabel(effectiveGradeInfo.grade)} eingestellt. Deine Aufgaben richten
+                    sich automatisch danach; deine eigene Auswahl greift, falls keine Klasse einen
+                    Jahrgang vorgibt.
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-ink-subtle leading-relaxed">
+                    Themen und Aufgabenschwierigkeit passen sich automatisch an deine Klassenstufe
+                    an.
+                  </p>
+                )}
               </div>
 
               <div className="flex justify-end">

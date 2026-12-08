@@ -40,10 +40,12 @@ import {
 import type {CloudAuthResult} from '../utils/cloudAccounts';
 import {computeStreakStatus, sanitizeDateKeys, toLocalDateKey} from '../utils/streak';
 import type {StreakComputation} from '../utils/streak';
+import {normalizeGradeLevel} from '../data/gradeLevels';
 import type {
   AccountSummary,
   AdminAuditEntry,
   AdminUserDetail,
+  GradeLevel,
   LearningProgress,
   MistakeEntry,
   PlatformSettings,
@@ -95,11 +97,33 @@ function normalizeUserProfile(raw: UserProfile): UserProfile {
   return {
     ...raw,
     role: normalizeUserRole(raw.role),
+    gradeLevel: normalizeGradeLevel(raw.gradeLevel),
     progress: normalizeProgress(raw.progress),
   };
 }
 
 const GUEST_STORAGE_KEY = 'mathewerkstatt-guest-progress-v2';
+const GUEST_GRADE_STORAGE_KEY = 'mathewerkstatt-guest-grade-v1';
+
+function loadGuestGradeLevel(): GradeLevel | null {
+  try {
+    return normalizeGradeLevel(localStorage.getItem(GUEST_GRADE_STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+function saveGuestGradeLevel(grade: GradeLevel | null): void {
+  try {
+    if (grade === null) {
+      localStorage.removeItem(GUEST_GRADE_STORAGE_KEY);
+    } else {
+      localStorage.setItem(GUEST_GRADE_STORAGE_KEY, String(grade));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 const DEFAULT_GUEST_PROGRESS: LearningProgress = {
   solved: 0,
@@ -139,6 +163,8 @@ interface AuthContextValue {
   isSyncing: boolean;
   backendAvailable: boolean | null;
   progress: LearningProgress;
+  guestGradeLevel: GradeLevel | null;
+  setGuestGradeLevel: (grade: GradeLevel | null) => void;
   streakStatus: StreakComputation;
   platformSettings: PlatformSettings;
   loginWithGoogle: (keepGuestProgress?: boolean) => Promise<CloudAuthResult<{created: boolean}>>;
@@ -147,6 +173,7 @@ interface AuthContextValue {
     username: string;
     password: string;
     displayName?: string;
+    gradeLevel?: GradeLevel | null;
     keepGuestProgress?: boolean;
   }) => Promise<CloudAuthResult<{verificationSent: boolean; hasRealEmail: boolean}>>;
   login: (payload: {identifier: string; password: string}) => Promise<CloudAuthResult>;
@@ -159,6 +186,7 @@ interface AuthContextValue {
   updateProfile: (payload: {
     displayName?: string;
     weeklyGoal?: number;
+    gradeLevel?: GradeLevel | null;
   }) => Promise<CloudAuthResult>;
   changePassword: (payload: {
     currentPassword: string;
@@ -182,6 +210,7 @@ interface AuthContextValue {
     payload: {
       displayName?: string;
       weeklyGoal?: number;
+      gradeLevel?: GradeLevel | null;
       role?: UserRole;
       resetProgress?: boolean;
     },
@@ -206,7 +235,14 @@ export function AuthProvider({children}: {children: ReactNode}) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [guestProgress, setGuestProgress] = useState<LearningProgress>(loadGuestProgress);
+  const [guestGradeLevel, setGuestGradeLevelState] = useState<GradeLevel | null>(loadGuestGradeLevel);
   const [isSyncing, setIsSyncing] = useState(false);
+
+  const setGuestGradeLevel = useCallback((grade: GradeLevel | null) => {
+    const normalized = normalizeGradeLevel(grade);
+    setGuestGradeLevelState(normalized);
+    saveGuestGradeLevel(normalized);
+  }, []);
   const [platformSettings, setPlatformSettings] =
     useState<PlatformSettings>(DEFAULT_CLOUD_SETTINGS);
 
@@ -399,7 +435,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
   );
 
   const register: AuthContextValue['register'] = useCallback(
-    async ({email, username, password, displayName, keepGuestProgress}) => {
+    async ({email, username, password, displayName, gradeLevel, keepGuestProgress}) => {
       if (!isFirebaseConfigured) {
         return {ok: false, error: 'Die Cloud-Datenbank ist nicht konfiguriert.'};
       }
@@ -410,6 +446,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
           username,
           password,
           displayName,
+          gradeLevel: gradeLevel !== undefined ? gradeLevel : guestGradeLevel,
           initialProgress: keepGuestProgress ? guestProgress : undefined,
         });
         if (!res.ok) return res;
@@ -425,7 +462,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
         authOpInFlightRef.current = false;
       }
     },
-    [guestProgress],
+    [guestProgress, guestGradeLevel],
   );
 
   const login: AuthContextValue['login'] = useCallback(async ({identifier, password}) => {
@@ -528,6 +565,7 @@ export function AuthProvider({children}: {children: ReactNode}) {
       username: u.username,
       displayName: u.displayName,
       role: u.role,
+      gradeLevel: u.gradeLevel ?? null,
       createdAt: u.createdAt,
       solved: u.solved,
       points: u.points,
@@ -751,6 +789,8 @@ export function AuthProvider({children}: {children: ReactNode}) {
         isSyncing,
         backendAvailable: isFirebaseConfigured,
         progress,
+        guestGradeLevel,
+        setGuestGradeLevel,
         streakStatus,
         platformSettings,
         loginWithGoogle,

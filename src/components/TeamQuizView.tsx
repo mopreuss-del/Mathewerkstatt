@@ -4,11 +4,16 @@ import {catalog, getQuestions, getSingleRandomQuestion, questionFingerprint} fro
 import {createRandomSeed, createRng} from '../utils/taskEngine';
 import {MathVisual} from './MathVisual';
 import {GlassSegmentedControl} from './GlassSegmentedControl';
-import type {MathQuestion} from '../types/math';
+import {
+  getDefaultDifficultyForGrade,
+  isTopicInGradeScope,
+} from '../data/gradeLevels';
+import type {GradeLevel, MathQuestion} from '../types/math';
 
 interface TeamQuizViewProps {
   category: string;
   item: string;
+  effectiveGradeLevel?: GradeLevel | null;
 }
 
 interface TeamState {
@@ -24,7 +29,7 @@ const TEAM_DEFAULTS: TeamState[] = [
   {name: 'Team Schiefer', score: 0, colorClass: 'bg-surface-muted text-ink border-border-strong'},
 ];
 
-export function TeamQuizView({category, item}: TeamQuizViewProps) {
+export function TeamQuizView({category, item, effectiveGradeLevel = null}: TeamQuizViewProps) {
   const [stage, setStage] = useState<'setup' | 'playing' | 'podium'>('setup');
   const [teamCount, setTeamCount] = useState<number>(2);
   const [roundsPerTeam, setRoundsPerTeam] = useState<number>(3);
@@ -42,11 +47,17 @@ export function TeamQuizView({category, item}: TeamQuizViewProps) {
   const [revealed, setRevealed] = useState<boolean>(false);
 
   const buildMixedPool = useMemo(() => {
-    const eligible = catalog.filter(
-      (c) => !['Formelsammlung', 'Rechner', 'Prüfungsgrundlagen'].includes(c.name),
-    );
+    const eligible = catalog
+      .filter((c) => !['Formelsammlung', 'Rechner', 'Prüfungsgrundlagen'].includes(c.name))
+      .map((c) => ({
+        ...c,
+        items: c.items.filter((sub) =>
+          isTopicInGradeScope(c.name, sub, effectiveGradeLevel, 'upTo'),
+        ),
+      }))
+      .filter((c) => c.items.length > 0);
     return eligible;
-  }, []);
+  }, [effectiveGradeLevel]);
 
   const handleStartQuiz = () => {
     const activeTeams = Array.from({length: teamCount}, (_, idx) => ({
@@ -59,6 +70,7 @@ export function TeamQuizView({category, item}: TeamQuizViewProps) {
     const generated: {category: string; item: string; question: MathQuestion}[] = [];
     if (poolMode === 'topic' && category !== 'Prüfungsgrundlagen') {
       const round = getQuestions(category, item, {
+        difficulty: getDefaultDifficultyForGrade(category, item, effectiveGradeLevel),
         seed: createRandomSeed(),
         count: totalTurns,
       });
@@ -75,7 +87,10 @@ export function TeamQuizView({category, item}: TeamQuizViewProps) {
         }
         const cat = catPool.pop()!;
         const sub = rng.pick(cat.items);
-        const question = getSingleRandomQuestion(cat.name, sub, {excludeKeys: seen});
+        const question = getSingleRandomQuestion(cat.name, sub, {
+          difficulty: getDefaultDifficultyForGrade(cat.name, sub, effectiveGradeLevel),
+          excludeKeys: seen,
+        });
         seen.add(questionFingerprint(question));
         generated.push({category: cat.name, item: sub, question});
       }

@@ -5,6 +5,7 @@ import {
   Check,
   ClipboardCheck,
   Clock,
+  GraduationCap,
   Mail,
   Megaphone,
   RotateCcw,
@@ -15,17 +16,30 @@ import {
   X,
 } from 'lucide-react';
 import {catalog, questionCount, slug} from '../data/catalog';
+import {
+  GRADE_LEVELS,
+  formatGradeLabel,
+  formatGradeShort,
+  getRecommendedTopicForGrade,
+  isTopicInGradeScope,
+  normalizeGradeLevel,
+  type EffectiveGradeInfo,
+  type GradeFilterMode,
+} from '../data/gradeLevels';
 import {useAuth} from '../context/AuthContext';
 import {GlassSegmentedControl} from './GlassSegmentedControl';
 import type {CategoryTint, ClassInvite, Classroom} from '../types/math';
 
 interface DashboardViewProps {
   searchQuery: string;
+  effectiveGradeInfo?: EffectiveGradeInfo;
+  gradeFilterMode?: GradeFilterMode;
+  onChangeGradeFilterMode?: (mode: GradeFilterMode) => void;
   onSelectTopic: (category: string, item: string) => void;
   onStartTeamQuiz: () => void;
   onStartMistakeReview: () => void;
   onFocusSearch: () => void;
-  onOpenAuth: (mode: 'login' | 'register') => void;
+  onOpenAuth: (mode: 'login' | 'register' | 'profile') => void;
   showGuestNotice: boolean;
   onDismissGuestNotice: () => void;
   pendingInvites?: ClassInvite[];
@@ -47,6 +61,9 @@ type DashboardTab = 'all' | 'bookmarked' | 'mistakes';
 
 export function DashboardView({
   searchQuery,
+  effectiveGradeInfo,
+  gradeFilterMode = 'upTo',
+  onChangeGradeFilterMode,
   onSelectTopic,
   onStartTeamQuiz,
   onStartMistakeReview,
@@ -61,14 +78,24 @@ export function DashboardView({
   onDeclineInvite,
   onOpenClasses,
 }: DashboardViewProps) {
-  const {user, isAuthenticated, progress, platformSettings} = useAuth();
+  const {user, isAuthenticated, progress, setGuestGradeLevel, platformSettings} = useAuth();
   const [activeTab, setActiveTab] = useState<DashboardTab>('all');
   const [busyInviteId, setBusyInviteId] = useState<string | null>(null);
   const query = searchQuery.trim().toLocaleLowerCase('de');
   const classNotices = studentClasses.filter((c) => c.notice.trim().length > 0);
+  const activeGrade = effectiveGradeInfo?.grade ?? null;
 
-  const continueCategory = progress.lastTopic?.category ?? 'Bruch';
-  const continueItem = progress.lastTopic?.item ?? 'Bruchregeln';
+  const recommended = getRecommendedTopicForGrade(activeGrade);
+  const lastTopicFitsGrade =
+    progress.lastTopic &&
+    (activeGrade === null ||
+      gradeFilterMode === 'all' ||
+      isTopicInGradeScope(progress.lastTopic.category, progress.lastTopic.item, activeGrade, 'upTo'));
+  const usingLastTopic = Boolean(lastTopicFitsGrade && progress.lastTopic);
+  const continueCategory = usingLastTopic
+    ? progress.lastTopic!.category
+    : recommended.category;
+  const continueItem = usingLastTopic ? progress.lastTopic!.item : recommended.item;
   const continueTotal = questionCount(continueCategory, continueItem);
   const continueDone = Math.min(
     continueTotal,
@@ -76,11 +103,29 @@ export function DashboardView({
   );
   const continuePct = Math.round((continueDone / Math.max(1, continueTotal)) * 100);
 
-  const visibleGroups = catalog.filter(
-    (group) =>
-      !query ||
-      `${group.name} ${group.items.join(' ')}`.toLocaleLowerCase('de').includes(query),
-  );
+  const visibleGroups = catalog
+    .map((group) => {
+      if (query) {
+        const matchingItems = group.items.filter((item) =>
+          `${group.name} ${item}`.toLocaleLowerCase('de').includes(query),
+        );
+        const groupMatches = group.name.toLocaleLowerCase('de').includes(query);
+        if (!matchingItems.length && !groupMatches) return null;
+        return {
+          ...group,
+          itemsToShow: matchingItems.length ? matchingItems : group.items,
+        };
+      }
+      const scopedItems = group.items.filter((item) =>
+        isTopicInGradeScope(group.name, item, activeGrade, gradeFilterMode),
+      );
+      if (scopedItems.length === 0) return null;
+      return {
+        ...group,
+        itemsToShow: scopedItems,
+      };
+    })
+    .filter((entry): entry is (typeof catalog)[number] & {itemsToShow: string[]} => entry !== null);
 
   const bookmarkedTopics = catalog.flatMap((group) =>
     group.items
@@ -293,7 +338,11 @@ export function DashboardView({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 pb-6 sm:pb-8">
           <div className="relative z-10 min-w-0 max-w-md">
             <span className="text-[11px] font-semibold tracking-wider text-indigo-math uppercase block mb-2">
-              {progress.lastTopic ? `Zuletzt geübt · ${continueCategory}` : `Empfohlen · ${continueCategory}`}
+              {usingLastTopic
+                ? `Zuletzt geübt · ${continueCategory}`
+                : activeGrade
+                  ? `Empfohlen für ${formatGradeLabel(activeGrade)} · ${continueCategory}`
+                  : `Empfohlen · ${continueCategory}`}
             </span>
             <h2 className="font-display font-extrabold text-xl sm:text-2xl tracking-tight text-ink mb-1.5">
               {continueItem}
@@ -307,7 +356,7 @@ export function DashboardView({
                 onClick={() => onSelectTopic(continueCategory, continueItem)}
                 className="inline-flex items-center justify-center gap-2.5 min-h-[42px] sm:min-h-0 bg-ink text-white hover:bg-ink/90 active:scale-[0.985] transition-all duration-150 hover:-translate-y-0.5 rounded-xl px-4 py-2.5 text-xs font-semibold whitespace-nowrap shadow-sm cursor-pointer"
               >
-                <span>{progress.lastTopic ? 'Weiter üben' : 'Jetzt starten'}</span>
+                <span>{usingLastTopic ? 'Weiter üben' : 'Jetzt starten'}</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
 
@@ -450,16 +499,84 @@ export function DashboardView({
           </div>
         </div>
 
+        {activeTab === 'all' && !query && (
+          <div className="mb-4 rounded-2xl border border-border bg-white/75 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <GraduationCap className="w-4 h-4 text-emerald-ok shrink-0" aria-hidden="true" />
+              {activeGrade ? (
+                <span className="text-ink">
+                  <strong className="font-semibold">{formatGradeLabel(activeGrade)}</strong>
+                  {effectiveGradeInfo?.source === 'class' && effectiveGradeInfo.sourceClassName ? (
+                    <span className="text-ink-muted">
+                      {' '}
+                      · aus {effectiveGradeInfo.sourceClassName}
+                    </span>
+                  ) : (
+                    <span className="text-ink-muted"> · eigene Einstellung</span>
+                  )}
+                </span>
+              ) : (
+                <span className="text-ink-muted">
+                  Kein Jahrgang gewählt — alle Themen (Kl. 5–10) werden angezeigt.
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {activeGrade && onChangeGradeFilterMode && (
+                <GlassSegmentedControl<GradeFilterMode>
+                  ariaLabel="Jahrgangsfilter"
+                  size="xs"
+                  tone="light"
+                  value={gradeFilterMode}
+                  onChange={onChangeGradeFilterMode}
+                  options={[
+                    {value: 'upTo', label: `Bis ${formatGradeShort(activeGrade)}`},
+                    {value: 'exact', label: `Nur ${formatGradeShort(activeGrade)}`},
+                    {value: 'all', label: 'Alle'},
+                  ]}
+                />
+              )}
+
+              {isAuthenticated ? (
+                effectiveGradeInfo?.source !== 'class' && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenAuth('profile')}
+                    className="h-7 px-2.5 rounded-lg border border-border bg-canvas hover:bg-white text-[11px] font-semibold text-ink-muted hover:text-ink transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    {activeGrade ? 'Ändern' : 'Klassenstufe wählen'}
+                  </button>
+                )
+              ) : (
+                <select
+                  aria-label="Klassenstufe wählen"
+                  value={activeGrade ?? ''}
+                  onChange={(e) => setGuestGradeLevel(normalizeGradeLevel(e.target.value))}
+                  className="h-7 rounded-lg border border-border bg-canvas hover:bg-white px-2 text-[11px] font-semibold text-ink focus:outline-none focus:border-accent transition-colors"
+                >
+                  <option value="">Klassenstufe …</option>
+                  {GRADE_LEVELS.map((g) => (
+                    <option key={g} value={g}>
+                      Klasse {g}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          </div>
+        )}
+
         {activeTab === 'all' &&
           (visibleGroups.length > 0 ? (
             <div className="grid grid-cols-1 min-[480px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-2 gap-3">
               {visibleGroups.map((group) => {
                 const style = TINT_STYLES[group.tint];
-                const savedItemsProgress = group.items.reduce(
+                const savedItemsProgress = group.itemsToShow.reduce(
                   (acc, item) => acc + (progress.topicProgress[slug(item)] || 0),
                   0,
                 );
-                const totalItemsQuestions = group.items.reduce(
+                const totalItemsQuestions = group.itemsToShow.reduce(
                   (acc, item) => acc + questionCount(group.name, item),
                   0,
                 );
@@ -467,12 +584,14 @@ export function DashboardView({
                   100,
                   Math.round((savedItemsProgress / Math.max(1, totalItemsQuestions)) * 100),
                 );
+                const isPartial =
+                  !query && activeGrade !== null && group.itemsToShow.length < group.items.length;
 
                 return (
                   <button
                     key={group.name}
                     type="button"
-                    onClick={() => onSelectTopic(group.name, group.items[0])}
+                    onClick={() => onSelectTopic(group.name, group.itemsToShow[0])}
                     className="group atelier-card-interactive rounded-2xl p-4 text-left flex flex-col min-h-[120px] hover:-translate-y-0.5 cursor-pointer"
                   >
                     <div className="flex items-center justify-between w-full mb-3">
@@ -491,8 +610,11 @@ export function DashboardView({
                       {group.name}
                     </h3>
                     <p className="text-xs text-ink-muted mb-4">
-                      <span className="tabular-nums">{group.items.length}</span>{' '}
-                      {group.items.length === 1 ? 'Thema' : 'Themen'} ·{' '}
+                      <span className="tabular-nums">
+                        {group.itemsToShow.length}
+                        {isPartial ? `/${group.items.length}` : ''}
+                      </span>{' '}
+                      {group.itemsToShow.length === 1 && !isPartial ? 'Thema' : 'Themen'} ·{' '}
                       {displayPct > 0 ? `${displayPct}% geübt` : 'entdecken'}
                     </p>
 
@@ -509,7 +631,7 @@ export function DashboardView({
                 );
               })}
             </div>
-          ) : (
+          ) : query ? (
             <div className="atelier-card rounded-2xl p-10 text-center">
               <p className="text-sm text-ink-muted mb-2">
                 Kein Thema für „{searchQuery}“ gefunden.
@@ -517,6 +639,21 @@ export function DashboardView({
               <p className="text-xs text-ink-subtle">
                 Versuch es mit einem anderen Suchbegriff wie „Bruch“, „Pythagoras“ oder „Prozent“.
               </p>
+            </div>
+          ) : (
+            <div className="atelier-card rounded-2xl p-8 text-center space-y-3">
+              <p className="text-sm text-ink-muted">
+                Für diese Jahrgangs-Auswahl gibt es keine einzelnen neuen Themen.
+              </p>
+              {onChangeGradeFilterMode && activeGrade && (
+                <button
+                  type="button"
+                  onClick={() => onChangeGradeFilterMode('upTo')}
+                  className="h-9 px-3.5 rounded-xl bg-ink text-white hover:bg-ink/90 text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Alle Themen bis {formatGradeLabel(activeGrade)} anzeigen
+                </button>
+              )}
             </div>
           ))}
 

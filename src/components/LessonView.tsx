@@ -34,12 +34,24 @@ import {ExamModeView} from './ExamModeView';
 import {TeamQuizView} from './TeamQuizView';
 import {ScratchpadPanel, type ScratchpadData} from './ScratchpadPanel';
 import {GlassSegmentedControl} from './GlassSegmentedControl';
-import type {LessonMode, MathQuestion, QuestionAnswerState, TaskDifficulty} from '../types/math';
+import {
+  formatGradeLabel,
+  getDefaultDifficultyForGrade,
+  getTopicGradeLevel,
+} from '../data/gradeLevels';
+import type {
+  GradeLevel,
+  LessonMode,
+  MathQuestion,
+  QuestionAnswerState,
+  TaskDifficulty,
+} from '../types/math';
 
 interface LessonViewProps {
   category: string;
   item: string;
   initialMode?: LessonMode;
+  effectiveGradeLevel?: GradeLevel | null;
   onBackHome: () => void;
   onOpenFormulas: () => void;
   onNotify: (message: string) => void;
@@ -70,6 +82,7 @@ export function LessonView({
   category,
   item,
   initialMode,
+  effectiveGradeLevel = null,
   onBackHome,
   onOpenFormulas,
   onNotify,
@@ -78,6 +91,7 @@ export function LessonView({
   const rich = isRichCategory(category);
   const itemSlug = slug(item);
   const isBookmarked = progress.bookmarks.includes(itemSlug);
+  const topicGrade = getTopicGradeLevel(category, item);
 
   const defaultMode: LessonMode =
     initialMode ??
@@ -88,7 +102,9 @@ export function LessonView({
         : 'practice');
 
   const [mode, setMode] = useState<LessonMode>(defaultMode);
-  const [difficulty, setDifficulty] = useState<TaskDifficulty>('mittel');
+  const [difficulty, setDifficulty] = useState<TaskDifficulty>(() =>
+    getDefaultDifficultyForGrade(category, item, effectiveGradeLevel),
+  );
   const [seed, setSeed] = useState<number>(() => createRandomSeed());
   const [taskOverrides, setTaskOverrides] = useState<Record<number, MathQuestion>>({});
   const [slotVersions, setSlotVersions] = useState<Record<number, number>>({});
@@ -131,9 +147,9 @@ export function LessonView({
       return;
     }
     setSeed((prev) => createRandomSeed(prev));
-    setDifficulty('mittel');
+    setDifficulty(getDefaultDifficultyForGrade(category, item, effectiveGradeLevel));
     setConceptOpen(false);
-  }, [category, item]);
+  }, [category, item, effectiveGradeLevel]);
 
   useEffect(() => {
     setTaskOverrides({});
@@ -766,9 +782,16 @@ export function LessonView({
       {/* Lesson Header */}
       <header className="flex items-start justify-between gap-4">
         <div>
-          <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase block mb-1.5">
-            {category} · Lerneinheit
-          </span>
+          <div className="flex flex-wrap items-center gap-2 mb-1.5">
+            <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
+              {category} · Lerneinheit
+            </span>
+            {topicGrade !== null && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-soft text-emerald-ok border border-emerald-200 text-[10px] font-semibold whitespace-nowrap">
+                ab {formatGradeLabel(topicGrade)}
+              </span>
+            )}
+          </div>
           <h1 className="font-display font-extrabold text-2xl sm:text-3xl tracking-tight text-ink mb-2">
             {item}
           </h1>
@@ -845,7 +868,13 @@ export function LessonView({
         />
       )}
 
-      {mode === 'teamquiz' && <TeamQuizView category={category} item={item} />}
+      {mode === 'teamquiz' && (
+        <TeamQuizView
+          category={category}
+          item={item}
+          effectiveGradeLevel={effectiveGradeLevel}
+        />
+      )}
 
       {mode === 'practice' && (
         <>

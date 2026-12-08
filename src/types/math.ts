@@ -259,12 +259,14 @@ export interface LearningProgress {
 }
 
 export type UserRole = 'admin' | 'lehrer' | 'schueler';
+export type GradeLevel = 5 | 6 | 7 | 8 | 9 | 10;
 
 export interface UserProfile {
   id: string;
   username: string;
   displayName: string;
   role: UserRole;
+  gradeLevel?: GradeLevel | null;
   authProvider?: 'google' | 'password';
   email?: string | null;
   emailVerified?: boolean;
@@ -277,6 +279,7 @@ export interface AccountSummary {
   username: string;
   displayName: string;
   role: UserRole;
+  gradeLevel?: GradeLevel | null;
   createdAt: string;
   solved: number;
   points: number;
@@ -326,6 +329,7 @@ export interface Classroom {
   name: string;
   description: string;
   notice: string;
+  gradeLevel?: GradeLevel | null;
   teacherUid: string;
   teacherName: string;
   memberUids: string[];
