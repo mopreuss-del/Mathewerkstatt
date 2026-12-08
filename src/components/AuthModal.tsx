@@ -471,13 +471,13 @@ export function AuthModal({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 glass-backdrop grid place-items-center p-4"
+      className="fixed inset-0 z-50 glass-backdrop flex items-center justify-center overflow-y-auto p-3 sm:p-4"
     >
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="authModalTitle"
-        className="w-full max-w-lg max-h-[90vh] overflow-y-auto editorial-scroll glass-modal rounded-[24px] p-6"
+        className="w-full max-w-lg max-h-[90dvh] my-auto overflow-y-auto editorial-scroll glass-modal rounded-[22px] sm:rounded-[24px] p-4 sm:p-6"
       >
         <div className="flex items-start justify-between gap-4 mb-5">
           <div>

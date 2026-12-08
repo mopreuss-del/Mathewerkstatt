@@ -73,7 +73,19 @@ export function GlassSegmentedControl<T extends string>({
     if (!track) return;
     const ro = new ResizeObserver(() => syncThumb(true));
     ro.observe(track);
-    return () => ro.disconnect();
+    const onResize = () => syncThumb(true);
+    window.addEventListener('resize', onResize);
+    let cancelled = false;
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (!cancelled) syncThumb(true);
+      });
+    }
+    return () => {
+      cancelled = true;
+      ro.disconnect();
+      window.removeEventListener('resize', onResize);
+    };
   }, [syncThumb]);
 
   const paddingClass =
@@ -102,7 +114,7 @@ export function GlassSegmentedControl<T extends string>({
       ref={trackRef}
       role="group"
       aria-label={ariaLabel}
-      className={`relative inline-flex items-center glass-track select-none max-w-full overflow-x-auto editorial-scroll ${paddingClass} ${className}`}
+      className={`relative inline-flex items-center glass-track select-none max-w-full overflow-x-auto no-scrollbar ${paddingClass} ${className}`}
     >
       <span
         ref={thumbRef}

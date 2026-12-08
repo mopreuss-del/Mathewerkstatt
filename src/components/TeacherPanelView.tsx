@@ -12,6 +12,7 @@ import {
   GraduationCap,
   Lock,
   LockOpen,
+  LogOut,
   Megaphone,
   Pencil,
   Plus,
@@ -46,6 +47,7 @@ import {
   cloudLoadClassMembers,
   cloudRemoveStudentFromClass,
   cloudSetClassTestStatus,
+  cloudUpdateClassTest,
   cloudUpdateClassroom,
 } from '../utils/cloudClasses';
 import {GlassSegmentedControl} from './GlassSegmentedControl';
@@ -67,9 +69,12 @@ import type {
 } from '../types/math';
 
 interface TeacherPanelViewProps {
+  initialClassId?: string | null;
+  onConsumeInitialClassId?: () => void;
   onBackHome: () => void;
   onOpenAdminPanel?: () => void;
   onSelectTopic: (category: string, item: string) => void;
+  onDataChanged?: () => void;
   onNotify: (message: string) => void;
 }
 
@@ -150,9 +155,12 @@ function gradeBadgeClass(grade: number): string {
 }
 
 export function TeacherPanelView({
+  initialClassId,
+  onConsumeInitialClassId,
   onBackHome,
   onOpenAdminPanel,
   onSelectTopic,
+  onDataChanged,
   onNotify,
 }: TeacherPanelViewProps) {
   const {user, adminListUsers} = useAuth();
@@ -205,6 +213,11 @@ export function TeacherPanelView({
   const [testTimeLimit, setTestTimeLimit] = useState(20);
   const [createTestBusy, setCreateTestBusy] = useState(false);
   const [confirmDeleteTestId, setConfirmDeleteTestId] = useState<string | null>(null);
+  const [editingTestId, setEditingTestId] = useState<string | null>(null);
+  const [editTestTitle, setEditTestTitle] = useState('');
+  const [editTestDesc, setEditTestDesc] = useState('');
+  const [editTestTimeLimit, setEditTestTimeLimit] = useState(20);
+  const [editTestBusy, setEditTestBusy] = useState(false);
 
   // Test submissions inspector
   const [selectedTestId, setSelectedTestId] = useState<string | null>(null);
@@ -221,10 +234,7 @@ export function TeacherPanelView({
     setLoading(true);
     setPanelError(null);
     const includeAll = isAdmin && showAllClassesAsAdmin;
-    const [clsRes, invRes] = await Promise.all([
-      cloudListTeacherClasses(user.id, includeAll),
-      cloudListClassInvitesForTeacher(user.id, includeAll),
-    ]);
+    const clsRes = await cloudListTeacherClasses(user.id, includeAll);
 
     if (!clsRes.ok) {
       setLoading(false);
@@ -232,12 +242,20 @@ export function TeacherPanelView({
       return;
     }
 
+    const coTeacherClassIds = clsRes.classes
+      .filter((c) => c.teacherUid !== user.id)
+      .map((c) => c.id);
+    const invRes = await cloudListClassInvitesForTeacher(user.id, includeAll, coTeacherClassIds);
+
     setClasses(clsRes.classes);
     if (invRes.ok) {
       setInvites(invRes.invites);
     }
 
     setSelectedClassId((prev) => {
+      if (initialClassId && clsRes.classes.some((c) => c.id === initialClassId)) {
+        return initialClassId;
+      }
       if (prev && clsRes.classes.some((c) => c.id === prev)) return prev;
       return clsRes.classes[0]?.id ?? null;
     });
@@ -279,7 +297,7 @@ export function TeacherPanelView({
     }
 
     setLoading(false);
-  }, [user, canAccess, isAdmin, showAllClassesAsAdmin]);
+  }, [user, canAccess, isAdmin, showAllClassesAsAdmin, initialClassId]);
 
   const loadAllStudents = useCallback(async () => {
     if (!user || !canAccess) return;
@@ -317,9 +335,19 @@ export function TeacherPanelView({
   );
 
   useEffect(() => {
+    if (!initialClassId || loading) return;
+    if (classes.some((c) => c.id === initialClassId)) {
+      setSelectedClassId(initialClassId);
+      setTab('classes');
+    }
+    onConsumeInitialClassId?.();
+  }, [initialClassId, loading, classes, onConsumeInitialClassId]);
+
+  useEffect(() => {
     setEditingClass(false);
     setConfirmDeleteClassId(null);
     setConfirmRemoveMemberUid(null);
+    setEditingTestId(null);
     setSelectedTestId(null);
     setSubmissions([]);
     if (selectedClass) {
@@ -336,6 +364,16 @@ export function TeacherPanelView({
       .filter((m): m is AdminUserDetail => Boolean(m))
       .sort((a, b) => a.displayName.localeCompare(b.displayName, 'de'));
   }, [selectedClass, memberMap]);
+
+  const selectedClassCoTeachers = useMemo(
+    () => selectedClassMembers.filter((m) => m.role === 'lehrer' || m.role === 'admin'),
+    [selectedClassMembers],
+  );
+
+  const selectedClassStudentCount = useMemo(
+    () => selectedClassMembers.filter((m) => m.role === 'schueler').length,
+    [selectedClassMembers],
+  );
 
   const selectedClassPendingInvites = useMemo(
     () =>
@@ -531,7 +569,9 @@ export function TeacherPanelView({
       : '—';
     const passed = submissions.filter((x) => x.grade <= 4).length;
     const submittedUids = new Set(submissions.map((s) => s.studentUid));
-    const missingMembers = selectedClassMembers.filter((m) => !submittedUids.has(m.id));
+    const missingMembers = selectedClassMembers.filter(
+      (m) => m.role === 'schueler' && !submittedUids.has(m.id),
+    );
 
     const questionBreakdown = selectedTest.questions.map((ref, idx) => {
       const qs = getQuestions(ref.category, ref.item);
@@ -611,7 +651,7 @@ export function TeacherPanelView({
       for (const uid of payload.inviteStudentIds) {
         const student = studentLookup.get(uid);
         if (!student) continue;
-        const invRes = await cloudInviteStudentByAccount(createdClass, student);
+        const invRes = await cloudInviteStudentByAccount(createdClass, student, user.displayName);
         if (invRes.ok) {
           sentInvites.push(invRes.invite);
         } else {
@@ -644,7 +684,11 @@ export function TeacherPanelView({
           enrollmentMode: 'direct',
         });
       } else {
-        const invRes = await cloudInviteStudentByAccount(createdClass, accRes.account);
+        const invRes = await cloudInviteStudentByAccount(
+          createdClass,
+          accRes.account,
+          user.displayName,
+        );
         if (invRes.ok) {
           sentInvites.push(invRes.invite);
         } else {
@@ -745,7 +789,7 @@ export function TeacherPanelView({
 
   const handleDeleteClass = async (cls: Classroom) => {
     setPanelError(null);
-    const res = await cloudDeleteClassroom(cls);
+    const res = await cloudDeleteClassroom(cls, user.id);
     setConfirmDeleteClassId(null);
     if (!res.ok) {
       setPanelError(res.error);
@@ -762,6 +806,7 @@ export function TeacherPanelView({
       delete copy[cls.id];
       return copy;
     });
+    onDataChanged?.();
     onNotify(`Klasse „${cls.name}“ gelöscht.`);
   };
 
@@ -769,7 +814,7 @@ export function TeacherPanelView({
     if (!selectedClass) return;
     setPanelError(null);
     setBusyStudentIds((prev) => ({...prev, [student.id]: true}));
-    const res = await cloudInviteStudentByAccount(selectedClass, student);
+    const res = await cloudInviteStudentByAccount(selectedClass, student, user.displayName);
     setBusyStudentIds((prev) => ({...prev, [student.id]: false}));
     if (!res.ok) {
       setPanelError(res.error);
@@ -777,7 +822,39 @@ export function TeacherPanelView({
     }
     setInvites((prev) => [res.invite, ...prev.filter((i) => i.id !== res.invite.id)]);
     onNotify(
-      `Einladung an ${res.invite.studentDisplayName} (@${res.invite.studentUsername}) gesendet.`,
+      student.role === 'lehrer'
+        ? `Einladung an ${res.invite.studentDisplayName} (@${res.invite.studentUsername}) als Co-Lehrkraft gesendet.`
+        : `Einladung an ${res.invite.studentDisplayName} (@${res.invite.studentUsername}) gesendet.`,
+    );
+  };
+
+  const handleDirectAddAccount = async (account: AdminUserDetail) => {
+    if (!selectedClass) return;
+    setPanelError(null);
+    setBusyStudentIds((prev) => ({...prev, [account.id]: true}));
+    const enrollRes = await cloudAddStudentsToClass(selectedClass, [account.id]);
+    if (!enrollRes.ok) {
+      setBusyStudentIds((prev) => ({...prev, [account.id]: false}));
+      setPanelError(enrollRes.error);
+      return;
+    }
+    const existingInvite = invites.find(
+      (i) => i.classId === selectedClass.id && i.studentUid === account.id,
+    );
+    if (existingInvite) {
+      await cloudCancelClassInvite(existingInvite.id).catch(() => null);
+      setInvites((prev) => prev.filter((i) => i.id !== existingInvite.id));
+    }
+    setBusyStudentIds((prev) => ({...prev, [account.id]: false}));
+    setClasses((prev) =>
+      prev.map((c) => (c.id === selectedClass.id ? enrollRes.classroom : c)),
+    );
+    setMemberMap((prev) => ({...prev, [account.id]: account}));
+    onDataChanged?.();
+    onNotify(
+      account.role === 'lehrer'
+        ? `${account.displayName} direkt als Co-Lehrkraft in „${selectedClass.name}“ aufgenommen.`
+        : `${account.displayName} direkt in „${selectedClass.name}“ aufgenommen.`,
     );
   };
 
@@ -789,7 +866,7 @@ export function TeacherPanelView({
       return;
     }
     setPanelError(null);
-    const res = await cloudInviteStudentToClass(selectedClass, raw);
+    const res = await cloudInviteStudentToClass(selectedClass, raw, user.displayName);
     if (!res.ok) {
       setPanelError(res.error);
       return;
@@ -839,7 +916,7 @@ export function TeacherPanelView({
         );
       }
     } else {
-      const invRes = await cloudInviteStudentByAccount(selectedClass, account);
+      const invRes = await cloudInviteStudentByAccount(selectedClass, account, user.displayName);
       if (invRes.ok) {
         setInvites((prev) => [invRes.invite, ...prev.filter((i) => i.id !== invRes.invite.id)]);
       } else {
@@ -891,8 +968,32 @@ export function TeacherPanelView({
       setPanelError(res.error);
       return;
     }
-    setClasses((prev) => prev.map((c) => (c.id === selectedClass.id ? res.classroom : c)));
-    onNotify(`${member.displayName} aus „${selectedClass.name}“ entfernt.`);
+    const isSelfLeave = member.id === user.id;
+    const losesAccess =
+      isSelfLeave &&
+      selectedClass.teacherUid !== user.id &&
+      !(isAdmin && showAllClassesAsAdmin);
+    if (losesAccess) {
+      setClasses((prev) => {
+        const next = prev.filter((c) => c.id !== selectedClass.id);
+        setSelectedClassId(next[0]?.id ?? null);
+        return next;
+      });
+      setInvites((prev) => prev.filter((i) => i.classId !== selectedClass.id));
+      setTestsByClass((prev) => {
+        const copy = {...prev};
+        delete copy[selectedClass.id];
+        return copy;
+      });
+    } else {
+      setClasses((prev) => prev.map((c) => (c.id === selectedClass.id ? res.classroom : c)));
+    }
+    if (isSelfLeave) {
+      onDataChanged?.();
+      onNotify(`Du hast „${selectedClass.name}“ verlassen.`);
+    } else {
+      onNotify(`${member.displayName} aus „${selectedClass.name}“ entfernt.`);
+    }
   };
 
   const handleExportRosterCsv = () => {
@@ -931,6 +1032,7 @@ export function TeacherPanelView({
     setCreateTestBusy(true);
     const res = await cloudCreateClassTest({
       classroom: selectedClass,
+      authorName: user.displayName,
       title: testTitle,
       description: testDesc,
       topics: selectedTopics,
@@ -950,7 +1052,50 @@ export function TeacherPanelView({
     setTestDesc('');
     setSelectedTopics([]);
     setCreateTestOpen(false);
+    onDataChanged?.();
     onNotify(`Klassentest „${res.test.title}“ veröffentlicht.`);
+  };
+
+  const startEditTest = (test: ClassTest) => {
+    if (editingTestId === test.id) {
+      setEditingTestId(null);
+      return;
+    }
+    setEditingTestId(test.id);
+    setEditTestTitle(test.title);
+    setEditTestDesc(test.description);
+    setEditTestTimeLimit(test.timeLimitMinutes);
+  };
+
+  const handleSaveTestEdit = async (e: React.FormEvent, test: ClassTest) => {
+    e.preventDefault();
+    setPanelError(null);
+    setEditTestBusy(true);
+    const res = await cloudUpdateClassTest(test.classId, test.id, {
+      title: editTestTitle,
+      description: editTestDesc,
+      timeLimitMinutes: editTestTimeLimit,
+    });
+    setEditTestBusy(false);
+    if (!res.ok) {
+      setPanelError(res.error);
+      return;
+    }
+    setTestsByClass((prev) => ({
+      ...prev,
+      [test.classId]: (prev[test.classId] ?? []).map((item) =>
+        item.id === test.id
+          ? {
+              ...item,
+              title: res.title,
+              description: res.description,
+              timeLimitMinutes: res.timeLimitMinutes,
+            }
+          : item,
+      ),
+    }));
+    setEditingTestId(null);
+    onNotify(`Klassentest „${res.title}“ aktualisiert.`);
   };
 
   const handleToggleTestStatus = async (test: ClassTest) => {
@@ -967,6 +1112,7 @@ export function TeacherPanelView({
         t.id === test.id ? {...t, status: nextStatus} : t,
       ),
     }));
+    onDataChanged?.();
     onNotify(
       nextStatus === 'open'
         ? `Test „${test.title}“ wieder geöffnet.`
@@ -986,10 +1132,14 @@ export function TeacherPanelView({
       ...prev,
       [test.classId]: (prev[test.classId] ?? []).filter((t) => t.id !== test.id),
     }));
+    if (editingTestId === test.id) {
+      setEditingTestId(null);
+    }
     if (selectedTestId === test.id) {
       setSelectedTestId(null);
       setSubmissions([]);
     }
+    onDataChanged?.();
     onNotify(`Klassentest „${test.title}“ gelöscht.`);
   };
 
@@ -1034,7 +1184,7 @@ export function TeacherPanelView({
     <div className="space-y-6">
       {/* Header */}
       <section className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <div className="flex items-center gap-2 text-xs text-ink-subtle mb-2">
             <button
               type="button"
@@ -1104,7 +1254,7 @@ export function TeacherPanelView({
 
         <article className="atelier-card rounded-[20px] p-4">
           <span className="text-[11px] font-medium text-ink-subtle block mb-1">
-            Schüler in Klassen
+            Mitglieder in Klassen
           </span>
           <strong className="block font-display text-2xl font-extrabold text-ink tabular-nums">
             {kpis.studentCount}
@@ -1138,7 +1288,7 @@ export function TeacherPanelView({
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 min-w-0 max-w-full">
         <GlassSegmentedControl
           ariaLabel="Lehrerbereich-Ansicht"
           size="md"
@@ -1226,6 +1376,7 @@ export function TeacherPanelView({
 
             {createClassOpen && (
               <CreateClassWizard
+                currentUserId={user.id}
                 allStudents={allStudents}
                 loadingStudents={loadingStudents}
                 studentsError={studentsError}
@@ -1272,19 +1423,32 @@ export function TeacherPanelView({
                         <strong className="font-display font-bold text-sm truncate">
                           {cls.name}
                         </strong>
-                        {cls.teacherUid !== user.id && (
-                          <span className="text-[10px] font-medium text-ink-subtle shrink-0">
-                            {cls.teacherName}
-                          </span>
-                        )}
+                        {cls.teacherUid !== user.id &&
+                          (cls.memberUids.includes(user.id) ? (
+                            <span className="px-1.5 py-0.5 rounded-md bg-indigo-soft text-indigo-math border border-indigo-math/25 text-[10px] font-semibold shrink-0 whitespace-nowrap">
+                              Co-Lehrkraft
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-medium text-ink-subtle shrink-0 truncate max-w-[110px]">
+                              {cls.teacherName}
+                            </span>
+                          ))}
                       </div>
+                      {cls.teacherUid !== user.id && cls.memberUids.includes(user.id) && (
+                        <p className="text-[10px] text-ink-subtle truncate mt-0.5">
+                          Erstellt von {cls.teacherName}
+                        </p>
+                      )}
                       {cls.description && (
                         <p className="text-[11px] text-ink-muted truncate mt-0.5">
                           {cls.description}
                         </p>
                       )}
                       <div className="mt-2.5 flex items-center gap-3 text-[11px] font-mono tabular-nums text-ink-subtle">
-                        <span>{cls.memberUids.length} Schüler</span>
+                        <span>
+                          {cls.memberUids.length}{' '}
+                          {cls.memberUids.length === 1 ? 'Mitglied' : 'Mitglieder'}
+                        </span>
                         {pend > 0 && <span className="text-accent">{pend} offen</span>}
                         {openT > 0 && <span className="text-indigo-math">{openT} Test(s)</span>}
                       </div>
@@ -1310,11 +1474,25 @@ export function TeacherPanelView({
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
                   <div className="min-w-0">
                     <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase block mb-1">
-                      Ausgewählte Klasse · Lehrkraft: {selectedClass.teacherName}
+                      Ausgewählte Klasse ·{' '}
+                      {selectedClassCoTeachers.length > 0
+                        ? `Lehrkräfte: ${[
+                            selectedClass.teacherName,
+                            ...selectedClassCoTeachers.map((t) => t.displayName),
+                          ].join(', ')}`
+                        : `Lehrkraft: ${selectedClass.teacherName}`}
                     </span>
-                    <h3 className="font-display font-extrabold text-xl text-ink">
-                      {selectedClass.name}
-                    </h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-display font-extrabold text-xl text-ink">
+                        {selectedClass.name}
+                      </h3>
+                      {selectedClass.teacherUid !== user.id &&
+                        selectedClass.memberUids.includes(user.id) && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-soft text-indigo-math border border-indigo-math/25 text-[10px] font-semibold whitespace-nowrap">
+                            Co-Lehrkraft · volle Rechte
+                          </span>
+                        )}
+                    </div>
                     {selectedClass.description && (
                       <p className="text-xs text-ink-muted mt-1">{selectedClass.description}</p>
                     )}
@@ -1448,6 +1626,7 @@ export function TeacherPanelView({
 
                 {/* Full student directory invite + inline new student account creator */}
                 <ClassStudentInvitePanel
+                  currentUserId={user.id}
                   classroom={selectedClass}
                   classInvites={invites.filter((i) => i.classId === selectedClass.id)}
                   allStudents={allStudents}
@@ -1456,6 +1635,7 @@ export function TeacherPanelView({
                   onReloadStudents={() => void loadAllStudents()}
                   busyStudentIds={busyStudentIds}
                   onInviteAccount={handleInviteStudentAccount}
+                  onDirectAddAccount={handleDirectAddAccount}
                   onInviteByExactName={handleInviteByExactName}
                   onCancelInvite={handleCancelInvite}
                   onCreateStudent={handleCreateInlineStudent}
@@ -1551,7 +1731,7 @@ export function TeacherPanelView({
                       Klassenliste ({selectedClassMembers.length})
                     </h3>
                     <p className="text-xs text-ink-muted">
-                      Alle Lernenden, die die Einladung angenommen haben.
+                      Alle Lernenden und Co-Lehrkräfte in dieser Klasse.
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -1598,57 +1778,86 @@ export function TeacherPanelView({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border/70">
-                        {selectedClassMembers.map((m) => (
-                          <tr key={m.id} className="hover:bg-canvas">
-                            <td className="py-2.5 pr-4">
-                              <div className="font-semibold text-ink">{m.displayName}</div>
-                              <div className="text-[11px] font-mono text-ink-subtle">
-                                @{m.username}
-                              </div>
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-ink">
-                              {m.points}
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-mono tabular-nums text-ink-muted">
-                              {m.solved}
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-mono tabular-nums text-ink-muted">
-                              {m.streakDays}d
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-mono tabular-nums text-ink-muted">
-                              {m.mistakesCount}
-                            </td>
-                            <td className="py-2.5 pl-3 text-right">
-                              {confirmRemoveMemberUid === m.id ? (
-                                <div className="inline-flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleRemoveMember(m)}
-                                    className="h-7 px-2.5 rounded-lg bg-coral-err text-white text-[11px] font-semibold"
-                                  >
-                                    Entfernen?
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmRemoveMemberUid(null)}
-                                    className="h-7 px-2 rounded-lg border border-border text-[11px] text-ink-muted"
-                                  >
-                                    Nein
-                                  </button>
+                        {selectedClassMembers.map((m) => {
+                          const isSelf = m.id === user.id;
+                          return (
+                            <tr key={m.id} className="hover:bg-canvas">
+                              <td className="py-2.5 pr-4">
+                                <div className="flex flex-wrap items-center gap-1.5 font-semibold text-ink">
+                                  <span>{m.displayName}</span>
+                                  {isSelf && (
+                                    <span className="text-[10px] font-medium text-ink-subtle">
+                                      (Du)
+                                    </span>
+                                  )}
+                                  {m.role === 'lehrer' && (
+                                    <span className="px-1.5 py-0.5 rounded-md bg-indigo-soft text-indigo-math border border-indigo-math/25 text-[10px] font-semibold">
+                                      Lehrer
+                                    </span>
+                                  )}
+                                  {m.role === 'admin' && (
+                                    <span className="px-1.5 py-0.5 rounded-md bg-accent-soft text-accent border border-accent/25 text-[10px] font-semibold">
+                                      Admin
+                                    </span>
+                                  )}
                                 </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmRemoveMemberUid(m.id)}
-                                  className="h-8 px-2.5 rounded-lg border border-border text-ink-muted hover:text-coral-err hover:border-red-200 inline-flex items-center gap-1 text-[11px] font-medium whitespace-nowrap"
-                                >
-                                  <UserMinus className="w-3.5 h-3.5" aria-hidden="true" />
-                                  <span>Entfernen</span>
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
+                                <div className="text-[11px] font-mono text-ink-subtle">
+                                  @{m.username}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-ink">
+                                {m.points}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono tabular-nums text-ink-muted">
+                                {m.solved}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono tabular-nums text-ink-muted">
+                                {m.streakDays}d
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono tabular-nums text-ink-muted">
+                                {m.mistakesCount}
+                              </td>
+                              <td className="py-2.5 pl-3 text-right">
+                                {confirmRemoveMemberUid === m.id ? (
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleRemoveMember(m)}
+                                      className="h-7 px-2.5 rounded-lg bg-coral-err text-white text-[11px] font-semibold whitespace-nowrap"
+                                    >
+                                      {isSelf ? 'Verlassen?' : 'Entfernen?'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmRemoveMemberUid(null)}
+                                      className="h-7 px-2 rounded-lg border border-border text-[11px] text-ink-muted"
+                                    >
+                                      Nein
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmRemoveMemberUid(m.id)}
+                                    className="h-8 px-2.5 rounded-lg border border-border text-ink-muted hover:text-coral-err hover:border-red-200 inline-flex items-center gap-1 text-[11px] font-medium whitespace-nowrap"
+                                  >
+                                    {isSelf ? (
+                                      <>
+                                        <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                                        <span>Verlassen</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <UserMinus className="w-3.5 h-3.5" aria-hidden="true" />
+                                        <span>Entfernen</span>
+                                      </>
+                                    )}
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -1703,7 +1912,8 @@ export function TeacherPanelView({
                     >
                       {classes.map((c) => (
                         <option key={c.id} value={c.id}>
-                          {c.name} ({c.memberUids.length} Schüler)
+                          {c.name} ({c.memberUids.length}{' '}
+                          {c.memberUids.length === 1 ? 'Mitglied' : 'Mitglieder'})
                         </option>
                       ))}
                     </select>
@@ -1918,114 +2128,219 @@ export function TeacherPanelView({
                   <div className="divide-y divide-border/70">
                     {currentClassTests.map((t) => {
                       const isSelected = t.id === selectedTestId;
+                      const isEditingThis = editingTestId === t.id;
                       return (
                         <div
                           key={t.id}
-                          className={`py-3.5 px-3 -mx-3 rounded-xl flex flex-wrap items-center justify-between gap-3 transition-colors ${
+                          className={`py-3.5 px-3 -mx-3 rounded-xl space-y-3 transition-colors ${
                             isSelected ? 'bg-indigo-soft/45' : 'hover:bg-canvas'
                           }`}
                         >
-                          <div className="min-w-0 space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <strong className="font-display font-bold text-sm text-ink">
-                                {t.title}
-                              </strong>
-                              <span
-                                className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
-                                  t.status === 'open'
-                                    ? 'bg-emerald-soft text-emerald-ok border-emerald-200'
-                                    : 'bg-surface-muted text-ink-muted border-border'
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <strong className="font-display font-bold text-sm text-ink">
+                                  {t.title}
+                                </strong>
+                                <span
+                                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
+                                    t.status === 'open'
+                                      ? 'bg-emerald-soft text-emerald-ok border-emerald-200'
+                                      : 'bg-surface-muted text-ink-muted border-border'
+                                  }`}
+                                >
+                                  {t.status === 'open' ? 'Offen' : 'Geschlossen'}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-ink-muted">
+                                <span className="font-mono tabular-nums">
+                                  {t.questions.length} Aufgaben
+                                </span>
+                                <span>·</span>
+                                <span className="inline-flex items-center gap-1">
+                                  <Clock className="w-3 h-3" aria-hidden="true" />
+                                  {t.timeLimitMinutes > 0
+                                    ? `${t.timeLimitMinutes} Min.`
+                                    : 'Ohne Limit'}
+                                </span>
+                                <span>·</span>
+                                <span className="truncate max-w-xs">
+                                  {t.topics.map((x) => x.item).join(', ')}
+                                </span>
+                                <span>·</span>
+                                <span>{formatDateOnly(t.createdAt)}</span>
+                                {t.teacherName &&
+                                  selectedClass &&
+                                  t.teacherName !== selectedClass.teacherName && (
+                                    <>
+                                      <span>·</span>
+                                      <span>von {t.teacherName}</span>
+                                    </>
+                                  )}
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (isSelected) {
+                                    setSelectedTestId(null);
+                                    setSubmissions([]);
+                                  } else {
+                                    setSelectedTestId(t.id);
+                                    void loadSubmissionsForTest(t.classId, t.id);
+                                  }
+                                }}
+                                className={`h-8 px-3 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors ${
+                                  isSelected
+                                    ? 'bg-ink text-white border-ink'
+                                    : 'bg-white border-border text-ink hover:bg-surface-muted'
                                 }`}
                               >
-                                {t.status === 'open' ? 'Offen' : 'Geschlossen'}
-                              </span>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-2.5 text-[11px] text-ink-muted">
-                              <span className="font-mono tabular-nums">
-                                {t.questions.length} Aufgaben
-                              </span>
-                              <span>·</span>
-                              <span className="inline-flex items-center gap-1">
-                                <Clock className="w-3 h-3" aria-hidden="true" />
-                                {t.timeLimitMinutes > 0
-                                  ? `${t.timeLimitMinutes} Min.`
-                                  : 'Ohne Limit'}
-                              </span>
-                              <span>·</span>
-                              <span className="truncate max-w-xs">
-                                {t.topics.map((x) => x.item).join(', ')}
-                              </span>
-                              <span>·</span>
-                              <span>{formatDateOnly(t.createdAt)}</span>
+                                {isSelected ? 'Schließen' : 'Ergebnisse'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => startEditTest(t)}
+                                title="Test bearbeiten"
+                                aria-label={`Test ${t.title} bearbeiten`}
+                                className={`h-8 w-8 rounded-lg border grid place-items-center transition-colors ${
+                                  isEditingThis
+                                    ? 'bg-indigo-soft border-indigo-math/30 text-indigo-math'
+                                    : 'bg-white border-border text-ink-muted hover:text-ink hover:bg-surface-muted'
+                                }`}
+                              >
+                                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleTestStatus(t)}
+                                title={
+                                  t.status === 'open' ? 'Test schließen' : 'Test wieder öffnen'
+                                }
+                                className="h-8 px-2.5 rounded-lg border border-border bg-white hover:bg-surface-muted text-xs font-medium text-ink-muted hover:text-ink inline-flex items-center gap-1 whitespace-nowrap"
+                              >
+                                {t.status === 'open' ? (
+                                  <>
+                                    <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>Schließen</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <LockOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>Öffnen</span>
+                                  </>
+                                )}
+                              </button>
+                              {confirmDeleteTestId === t.id ? (
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteTest(t)}
+                                    className="h-8 px-2.5 rounded-lg bg-coral-err text-white text-[11px] font-semibold"
+                                  >
+                                    Löschen?
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteTestId(null)}
+                                    className="h-8 px-2 rounded-lg border border-border text-[11px] text-ink-muted"
+                                  >
+                                    Nein
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteTestId(t.id)}
+                                  aria-label={`Test ${t.title} löschen`}
+                                  className="h-8 w-8 rounded-lg border border-red-200 text-coral-err hover:bg-coral-soft grid place-items-center"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                              )}
                             </div>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (isSelected) {
-                                  setSelectedTestId(null);
-                                  setSubmissions([]);
-                                } else {
-                                  setSelectedTestId(t.id);
-                                  void loadSubmissionsForTest(t.classId, t.id);
-                                }
-                              }}
-                              className={`h-8 px-3 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors ${
-                                isSelected
-                                  ? 'bg-ink text-white border-ink'
-                                  : 'bg-white border-border text-ink hover:bg-surface-muted'
-                              }`}
+                          {isEditingThis && (
+                            <form
+                              onSubmit={(e) => void handleSaveTestEdit(e, t)}
+                              className="bg-white border border-border rounded-xl p-3.5 space-y-3"
                             >
-                              {isSelected ? 'Schließen' : 'Ergebnisse'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleToggleTestStatus(t)}
-                              title={t.status === 'open' ? 'Test schließen' : 'Test wieder öffnen'}
-                              className="h-8 px-2.5 rounded-lg border border-border bg-white hover:bg-surface-muted text-xs font-medium text-ink-muted hover:text-ink inline-flex items-center gap-1 whitespace-nowrap"
-                            >
-                              {t.status === 'open' ? (
-                                <>
-                                  <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                                  <span>Schließen</span>
-                                </>
-                              ) : (
-                                <>
-                                  <LockOpen className="w-3.5 h-3.5" aria-hidden="true" />
-                                  <span>Öffnen</span>
-                                </>
-                              )}
-                            </button>
-                            {confirmDeleteTestId === t.id ? (
-                              <div className="inline-flex items-center gap-1">
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                <div className="sm:col-span-2">
+                                  <label
+                                    htmlFor={`editTestTitle-${t.id}`}
+                                    className="block text-[11px] font-medium text-ink-muted mb-1"
+                                  >
+                                    Titel *
+                                  </label>
+                                  <input
+                                    id={`editTestTitle-${t.id}`}
+                                    type="text"
+                                    maxLength={80}
+                                    value={editTestTitle}
+                                    onChange={(e) => setEditTestTitle(e.target.value)}
+                                    className="w-full h-9 rounded-lg border border-border bg-canvas px-2.5 text-xs text-ink focus:outline-none focus:border-accent focus:bg-white"
+                                  />
+                                </div>
+                                <div>
+                                  <label
+                                    htmlFor={`editTestTime-${t.id}`}
+                                    className="block text-[11px] font-medium text-ink-muted mb-1"
+                                  >
+                                    Zeitlimit
+                                  </label>
+                                  <select
+                                    id={`editTestTime-${t.id}`}
+                                    value={editTestTimeLimit}
+                                    onChange={(e) => setEditTestTimeLimit(Number(e.target.value))}
+                                    className="w-full h-9 rounded-lg border border-border bg-canvas px-2.5 text-xs font-semibold text-ink focus:outline-none focus:border-accent focus:bg-white"
+                                  >
+                                    {TIME_LIMIT_OPTIONS.map((opt) => (
+                                      <option key={opt.value} value={opt.value}>
+                                        {opt.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </div>
+                              <div>
+                                <label
+                                  htmlFor={`editTestDesc-${t.id}`}
+                                  className="block text-[11px] font-medium text-ink-muted mb-1"
+                                >
+                                  Hinweise für die Klasse (optional)
+                                </label>
+                                <input
+                                  id={`editTestDesc-${t.id}`}
+                                  type="text"
+                                  maxLength={280}
+                                  value={editTestDesc}
+                                  onChange={(e) => setEditTestDesc(e.target.value)}
+                                  placeholder="z. B. Ohne Taschenrechner lösen."
+                                  className="w-full h-9 rounded-lg border border-border bg-canvas px-2.5 text-xs text-ink focus:outline-none focus:border-accent focus:bg-white"
+                                />
+                              </div>
+                              <div className="flex justify-end gap-2">
                                 <button
                                   type="button"
-                                  onClick={() => void handleDeleteTest(t)}
-                                  className="h-8 px-2.5 rounded-lg bg-coral-err text-white text-[11px] font-semibold"
+                                  onClick={() => setEditingTestId(null)}
+                                  className="h-8 px-3 rounded-lg border border-border text-xs text-ink-muted hover:text-ink"
                                 >
-                                  Löschen?
+                                  Abbrechen
                                 </button>
                                 <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteTestId(null)}
-                                  className="h-8 px-2 rounded-lg border border-border text-[11px] text-ink-muted"
+                                  type="submit"
+                                  disabled={editTestBusy}
+                                  className="h-8 px-3.5 rounded-lg bg-ink text-white hover:bg-ink/90 disabled:opacity-60 text-xs font-semibold"
                                 >
-                                  Nein
+                                  {editTestBusy ? 'Speichert …' : 'Speichern'}
                                 </button>
                               </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteTestId(t.id)}
-                                aria-label={`Test ${t.title} löschen`}
-                                className="h-8 w-8 rounded-lg border border-red-200 text-coral-err hover:bg-coral-soft grid place-items-center"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                              </button>
-                            )}
-                          </div>
+                            </form>
+                          )}
                         </div>
                       );
                     })}
@@ -2080,7 +2395,10 @@ export function TeacherPanelView({
                     <div className="rounded-xl bg-canvas border border-border p-3">
                       <span className="text-[11px] text-ink-subtle block">Abgaben</span>
                       <strong className="font-display text-lg font-extrabold text-ink tabular-nums">
-                        {selectedTestStats.count} / {selectedClassMembers.length}
+                        {selectedTestStats.count} /{' '}
+                        {selectedClassStudentCount > 0
+                          ? selectedClassStudentCount
+                          : selectedClassMembers.length}
                       </strong>
                     </div>
                     <div className="rounded-xl bg-canvas border border-border p-3">

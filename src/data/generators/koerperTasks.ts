@@ -572,6 +572,796 @@ function koerperErkennenFactories(): ArchetypeFactory[] {
   ];
 }
 
+// 3b. Oberflächeninhalt: Würfel & Quader
+function oberflaecheWuerfelQuaderFactories(): ArchetypeFactory[] {
+  const names = ['Lena', 'Nico', 'Mia', 'Lukas', 'Sara', 'Jonas', 'Emma', 'Ben'];
+  return [
+    {
+      archetype: 'owq-cube-single-face',
+      build: (rng, diff) => {
+        const a = rangeByDiff(diff, rng, [2, 8], [4, 12], [7, 16]);
+        const face = a * a;
+        const fromFaceToTotal = rng.chance(0.5);
+        if (fromFaceToTotal) {
+          const total = 6 * face;
+          return buildRichQuestion({
+            expression: `Würfel · eine Seitenfläche A = ${face} cm²`,
+            prompt: 'Eine einzelne Quadratfläche eines Würfels ist gegeben. Wie groß ist der gesamte Oberflächeninhalt O?',
+            correctLabel: fmtUnit(total, 'cm²'),
+            wrongLabels: numericDistractors(total, [4 * face, 5 * face, 8 * face, 12 * face, face * a], 'cm²'),
+            hint: 'Ein Würfel hat genau 6 gleich große Quadratflächen: O = 6 · A.',
+            explain: `O = 6 · ${face} cm² = ${total} cm².`,
+            steps: [
+              {label: 'Anzahl Flächen', math: 'Ein Würfel hat 6 deckungsgleiche Quadrate.'},
+              {label: 'Gesamtfläche', math: `O = 6 · ${face} = ${total} cm²`},
+            ],
+            visual: {
+              kind: 'solid3d',
+              solid: 'cube',
+              dimensions: {a, unit: 'cm'},
+              showDimensions: false,
+              label: `Eine Fläche: A = ${face} cm²`,
+              initialUnfold: 0.55,
+            },
+            tag: 'Konzept',
+            archetype: 'owq-cube-single-face',
+            difficulty: diff,
+            rng,
+            answerSpec: {kind: 'number', value: total, unit: 'cm²'},
+          });
+        }
+        return buildRichQuestion({
+          expression: `Würfel · a = ${a} cm`,
+          prompt: 'Berechne zuerst den Flächeninhalt einer einzelnen Seitenfläche A des Würfels.',
+          correctLabel: fmtUnit(face, 'cm²'),
+          wrongLabels: numericDistractors(face, [6 * face, 4 * a, 2 * a, 6 * a, a ** 3], 'cm²'),
+          hint: 'Jede Seitenfläche eines Würfels ist ein Quadrat: A = a · a = a².',
+          explain: `A = ${a} · ${a} = ${face} cm².`,
+          steps: [
+            {label: 'Quadratfläche', math: `A = a² = ${a} · ${a} = ${face} cm²`},
+          ],
+          visual: {
+            kind: 'solid3d',
+            solid: 'cube',
+            dimensions: {a, unit: 'cm'},
+            label: `Würfel (a = ${a} cm)`,
+          },
+          tag: 'Rechnen',
+          archetype: 'owq-cube-single-face',
+          difficulty: diff,
+          rng,
+          answerSpec: {kind: 'number', value: face, unit: 'cm²'},
+        });
+      },
+    },
+    {
+      archetype: 'owq-cube-surface',
+      build: (rng, diff) => {
+        const useHalf = diff === 'schwer' && rng.chance(0.45);
+        const a = useHalf
+          ? rng.pick([1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5])
+          : rangeByDiff(diff, rng, [2, 7], [5, 12], [9, 18]);
+        const face = a * a;
+        const o = 6 * face;
+        const aStr = fmtDe(a, 1);
+        const faceStr = fmtDe(face, 2);
+        const oStr = fmtDe(o, 1);
+        const unfold = rng.pick([0, 0.45, 0.85]);
+        return buildRichQuestion({
+          expression: `Würfel · a = ${aStr} cm`,
+          prompt: 'Berechne den gesamten Oberflächeninhalt O des Würfels.',
+          correctLabel: fmtUnit(o, 'cm²', 1),
+          wrongLabels: numericDistractors(o, [face, 4 * face, 5 * face, a ** 3, 6 * a, 12 * a], 'cm²', 1),
+          hint: 'Ein Würfel hat 6 gleich große Quadrate: O = 6 · a².',
+          explain: `O = 6 · (${aStr})² = 6 · ${faceStr} = ${oStr} cm².`,
+          steps: [
+            {label: 'Eine Fläche', math: `A = ${aStr} · ${aStr} = ${faceStr} cm²`},
+            {label: 'Mal 6 Flächen', math: `O = 6 · ${faceStr} = ${oStr} cm²`},
+          ],
+          visual: {
+            kind: 'solid3d',
+            solid: 'cube',
+            dimensions: {a, unit: 'cm'},
+            label: `Würfel (a = ${aStr} cm)`,
+            initialUnfold: unfold,
+          },
+          tag: 'Rechnen',
+          archetype: 'owq-cube-surface',
+          difficulty: diff,
+          rng,
+          answerSpec: {kind: 'number', value: o, unit: 'cm²', tolerance: useHalf ? 0.05 : 0},
+          preferInput: diff !== 'leicht',
+        });
+      },
+    },
+    {
+      archetype: 'owq-cube-open',
+      build: (rng, diff) => {
+        const a = rangeByDiff(diff, rng, [3, 7], [5, 11], [8, 16]);
+        const face = a * a;
+        const oOpen = 5 * face;
+        const item = rng.pick([
+          {noun: 'Eine würfelförmige Holzkiste', action: 'außen gestrichen', unit: 'cm'},
+          {noun: 'Ein würfelförmiger Stiftebecher', action: 'außen mit Papier beklebt', unit: 'cm'},
+          {noun: 'Ein würfelförmiger Pflanzkasten', action: 'außen lackiert', unit: 'dm'},
+          {noun: 'Eine würfelförmige Geschenkbox', action: 'außen mit Folie überzogen', unit: 'cm'},
+        ]);
+        const areaUnit = `${item.unit}²`;
+        return buildRichQuestion({
+          expression: `Offener Würfel · a = ${a} ${item.unit}`,
+          story: `${item.noun} (Kantenlänge a = ${a} ${item.unit}) ist oben offen (ohne Deckel) und wird ${item.action}.`,
+          prompt: `Wie groß ist die zu bearbeitende Fläche in ${areaUnit}?`,
+          correctLabel: fmtUnit(oOpen, areaUnit),
+          wrongLabels: numericDistractors(oOpen, [6 * face, 4 * face, face, a ** 3, 5 * a], areaUnit),
+          hint: 'Ohne Deckel hat der Würfel nur 5 Quadratflächen statt 6: A = 5 · a².',
+          explain: `A = 5 · ${a}² = 5 · ${face} = ${oOpen} ${areaUnit}.`,
+          steps: [
+            {label: 'Boden + 4 Wände', math: 'Ohne Deckel bleiben 6 − 1 = 5 Quadrate.'},
+            {label: 'Fläche berechnen', math: `A = 5 · ${a}² = 5 · ${face} = ${oOpen} ${areaUnit}`},
+          ],
+          visual: {
+            kind: 'solid3d',
+            solid: 'cube',
+            dimensions: {a, unit: item.unit},
+            label: `Ohne Deckel (a = ${a} ${item.unit})`,
+          },
+          tag: 'Alltag',
+          archetype: 'owq-cube-open',
+          difficulty: diff,
+          rng,
+          answerSpec: {kind: 'number', value: oOpen, unit: areaUnit},
+          preferInput: true,
+        });
+      },
+    },
+    {
+      archetype: 'owq-cube-rev-a',
+      build: (rng, diff) => {
+        const a = rangeByDiff(diff, rng, [2, 6], [4, 10], [8, 15]);
+        const face = a * a;
+        const o = 6 * face;
+        return buildRichQuestion({
+          expression: `Würfel · O = ${o} cm²`,
+          prompt: `Ein Würfel hat den Oberflächeninhalt O = ${o} cm². Wie lang ist eine Kante a?`,
+          correctLabel: fmtUnit(a, 'cm'),
+          wrongLabels: numericDistractors(a, [face, Math.round(o / 6), a * 2, Math.round(o / 12)], 'cm'),
+          hint: 'Teile O zuerst durch 6 (das ergibt a²), und ziehe danach die Quadratwurzel.',
+          explain: `a² = ${o} : 6 = ${face} cm², also ist a = √${face} = ${a} cm.`,
+          steps: [
+            {label: 'Eine Fläche (÷ 6)', math: `a² = ${o} : 6 = ${face} cm²`},
+            {label: 'Wurzel ziehen', math: `a = √${face} = ${a} cm`},
+          ],
+          visual: {
+            kind: 'solid3d',
+            solid: 'cube',
+            dimensions: {a, unit: 'cm', unknownDimension: 'a'},
+            label: `O = ${o} cm²`,
+          },
+          tag: 'Umkehraufgabe',
+          archetype: 'owq-cube-rev-a',
+          difficulty: diff,
+          rng,
+          answerSpec: {kind: 'number', value: a, unit: 'cm'},
+          preferInput: true,
+        });
+      },
+    },
+    {
+      archetype: 'owq-cuboid-surface',
+      build: (rng, diff) => {
+        let a = rangeByDiff(diff, rng, [2, 6], [4, 9], [6, 14]);
+        const b = rangeByDiff(diff, rng, [2, 5], [3, 8], [4, 12]);
+        const h = rangeByDiff(diff, rng, [2, 5], [2, 8], [3, 11]);
+        if (a === b && b === h) a += 1;
+        const ab = a * b;
+        const ah = a * h;
+        const bh = b * h;
+        const half = ab + ah + bh;
+        const o = 2 * half;
+        return buildRichQuestion({
+          expression: `Quader · a = ${a} cm · b = ${b} cm · h = ${h} cm`,
+          prompt: 'Berechne den Oberflächeninhalt O des Quaders.',
+          correctLabel: fmtUnit(o, 'cm²'),
+          wrongLabels: numericDistractors(o, [half, a * b * h, 2 * (ah + bh), 2 * ab + ah + bh, 4 * (a + b + h)], 'cm²'),
+          hint: 'O = 2 · (a · b + a · h + b · h) — jedes der drei Rechtecke kommt doppelt vor!',
+          explain: `O = 2 · (${a}·${b} + ${a}·${h} + ${b}·${h}) = 2 · (${ab} + ${ah} + ${bh}) = 2 · ${half} = ${o} cm².`,
+          steps: [
+            {label: 'Unten & oben', math: `2 · a · b = 2 · ${ab} = ${2 * ab} cm²`},
+            {label: 'Vorne & hinten', math: `2 · a · h = 2 · ${ah} = ${2 * ah} cm²`},
+            {label: 'Links & rechts', math: `2 · b · h = 2 · ${bh} = ${2 * bh} cm²`},
+            {label: 'Addieren', math: `O = ${2 * ab} + ${2 * ah} + ${2 * bh} = ${o} cm²`},
+          ],
+          visual: {
+            kind: 'solid3d',
+            solid: 'cuboid',
+            dimensions: {a, b, h, unit: 'cm'},
+            label: `Quader (${a}×${b}×${h} cm)`,
+            initialUnfold: rng.pick([0, 0.35]),
+          },
+          tag: 'Rechnen',
+          archetype: 'owq-cuboid-surface',
+          difficulty: diff,
+          rng,
+          answerSpec: {kind: 'number', value: o, unit: 'cm²'},
+          preferInput: diff === 'schwer',
+        });
+      },
+    },
+    {
+      archetype: 'owq-cuboid-net',
+      build: (rng, diff) => {
+        let a = rangeByDiff(diff, rng, [3, 6], [4, 9], [6, 12]);
+        const b = rangeByDiff(diff, rng, [2, 4], [3, 7], [4, 9]);
+        const h = rangeByDiff(diff, rng, [2, 5], [3, 8], [5, 11]);
+        if (a === b) a += 1;
+        const mode = rng.pick(['total', 'mantel', 'baseTop'] as const);
+        const ab = a * b;
+        const ah = a * h;
+        const bh = b * h;
+        if (mode === 'mantel') {
+          const mantel = 2 * (ah + bh);
+          return buildRichQuestion({
+            expression: `Quadernetz · a = ${a} cm · b = ${b} cm · h = ${h} cm`,
+            prompt: 'Berechne im aufgeklappten Netz nur die 4 Seitenflächen (Mantelfläche M, ohne Boden & Deckel).',
+            correctLabel: fmtUnit(mantel, 'cm²'),
+            wrongLabels: numericDistractors(mantel, [2 * (ab + ah + bh), ah + bh, ab + 2 * (ah + bh), 2 * ab], 'cm²'),
+            hint: 'Die 4 Seitenflächen bestehen aus 2 · (a · h) und 2 · (b · h).',
+            explain: `M = 2 · (${a}·${h} + ${b}·${h}) = 2 · (${ah} + ${bh}) = ${mantel} cm².`,
+            steps: [
+              {label: 'Vorne & hinten', math: `2 · ${a} · ${h} = ${2 * ah} cm²`},
+              {label: 'Links & rechts', math: `2 · ${b} · ${h} = ${2 * bh} cm²`},
+              {label: 'Mantelfläche', math: `M = ${2 * ah} + ${2 * bh} = ${mantel} cm²`},
+            ],
+            visual: {
+              kind: 'solid3d',
+              solid: 'cuboid',
+              dimensions: {a, b, h, unit: 'cm'},
+              label: `Quadernetz (${a}×${b}×${h} cm)`,
+              initialUnfold: 0.92,
+            },
+            tag: 'Grafik',
+            archetype: 'owq-cuboid-net',
+            difficulty: diff,
+            rng,
+            answerSpec: {kind: 'number', value: mantel, unit: 'cm²'},
+          });
+        }
+        if (mode === 'baseTop') {
+          const both = 2 * ab;
+          return buildRichQuestion({
+            expression: `Quadernetz · a = ${a} cm · b = ${b} cm · h = ${h} cm`,
+            prompt: 'Wie groß sind Grund- und Deckfläche (Boden und Deckel) dieses Quaders zusammen?',
+            correctLabel: fmtUnit(both, 'cm²'),
+            wrongLabels: numericDistractors(both, [ab, 2 * (ab + ah + bh), 2 * ah, 2 * bh], 'cm²'),
+            hint: 'Grundfläche G = a · b; Boden und Deckel zusammen sind 2 · G.',
+            explain: `2 · G = 2 · (${a} · ${b}) = 2 · ${ab} = ${both} cm².`,
+            steps: [
+              {label: 'Grundfläche', math: `G = ${a} · ${b} = ${ab} cm²`},
+              {label: 'Boden + Deckel', math: `2 · ${ab} = ${both} cm²`},
+            ],
+            visual: {
+              kind: 'solid3d',
+              solid: 'cuboid',
+              dimensions: {a, b, h, unit: 'cm'},
+              label: `Quadernetz (${a}×${b}×${h} cm)`,
+              initialUnfold: 0.9,
+            },
+            tag: 'Grafik',
+            archetype: 'owq-cuboid-net',
+            difficulty: diff,
+            rng,
+            answerSpec: {kind: 'number', value: both, unit: 'cm²'},
+          });
+        }
+        const total = 2 * (ab + ah + bh);
+        return buildRichQuestion({
+          expression: `Quadernetz · a = ${a} cm · b = ${b} cm · h = ${h} cm`,
+          prompt: 'Wie viel cm² Karton wird genau für dieses gesamte Quadernetz (alle 6 Rechtecke) benötigt?',
+          correctLabel: fmtUnit(total, 'cm²'),
+          wrongLabels: numericDistractors(total, [ab + ah + bh, 2 * (ah + bh), a * b * h, ab + 2 * (ah + bh)], 'cm²'),
+          hint: 'Klappe das 3D-Netz zu und berechne O = 2 · (a·b + a·h + b·h).',
+          explain: `O = 2 · (${ab} + ${ah} + ${bh}) = ${total} cm².`,
+          steps: [
+            {label: 'Drei verschiedene Rechtecke', math: `${ab} + ${ah} + ${bh} = ${ab + ah + bh} cm²`},
+            {label: 'Alle 6 Rechtecke (× 2)', math: `O = 2 · ${ab + ah + bh} = ${total} cm²`},
+          ],
+          visual: {
+            kind: 'solid3d',
+            solid: 'cuboid',
+            dimensions: {a, b, h, unit: 'cm'},
+            label: `Quadernetz (${a}×${b}×${h} cm)`,
+            initialUnfold: 0.92,
+          },
+          tag: 'Grafik',
+          archetype: 'owq-cuboid-net',
+          difficulty: diff,
+          rng,
+          answerSpec: {kind: 'number', value: total, unit: 'cm²'},
+        });
+      },
+    },
+    {
+      archetype: 'owq-cuboid-gift',
+      build: (rng, diff) => {
+        const who = rng.pick(names);
+        const a = rangeByDiff(diff, rng, [4, 8], [10, 20], [15, 30]);
+        const b = rangeByDiff(diff, rng, [3, 6], [6, 14], [10, 20]);
+        const h = rangeByDiff(diff, rng, [2, 5], [4, 10], [6, 14]);
+        const o = 2 * (a * b + a * h + b * h);
+        const useExtra = diff === 'schwer';
+        const usePercent = useExtra && o % 10 === 0 && rng.chance(0.5);
+        const extra = useExtra ? (usePercent ? o / 10 : rng.pick([20, 30, 40, 50, 80])) : 0;
+        const total = o + extra;
+        const box = rng.pick([
+          {name: 'Geschenkschachtel', acc: 'eine Geschenkschachtel'},
+          {name: 'Schuhkarton', acc: 'einen Schuhkarton'},
+          {name: 'Päckchen', acc: 'ein Päckchen'},
+          {name: 'Holzkiste', acc: 'eine Holzkiste'},
+        ]);
+        const story = usePercent
+          ? `${who} verpackt ${box.acc} (${a} cm × ${b} cm × ${h} cm) komplett in Geschenkpapier und plant 10 % extra für Überlappung ein.`
+          : useExtra
+            ? `${who} beklebt ${box.acc} (${a} cm × ${b} cm × ${h} cm) rundherum und braucht zusätzlich ${extra} cm² für Klebelaschen.`
+            : `${who} möchte ${box.acc} (${a} cm × ${b} cm × ${h} cm) komplett mit Geschenkpapier bekleben (ohne Überlappung).`;
+        return buildRichQuestion({
+          expression: `${box.name} · ${a} × ${b} × ${h} cm${usePercent ? ' (+10 %)' : useExtra ? ` (+${extra} cm²)` : ''}`,
+          story,
+          prompt: 'Wie viel cm² Papier werden insgesamt benötigt?',
+          correctLabel: fmtUnit(total, 'cm²'),
+          wrongLabels: numericDistractors(
+            total,
+            [
+              useExtra ? o : a * b + a * h + b * h,
+              a * b * h,
+              a * b + a * h + b * h + extra,
+              o - extra,
+            ],
+            'cm²',
+          ),
+          hint: useExtra
+            ? 'Berechne zuerst die Oberfläche O = 2 · (ab + ah + bh) und addiere danach den Zuschlag.'
+            : 'Berechne die komplette Oberfläche O = 2 · (ab + ah + bh).',
+          explain: usePercent
+            ? `O = 2 · (${a * b} + ${a * h} + ${b * h}) = ${o} cm². Plus 10 % (${extra} cm²) = ${total} cm².`
+            : useExtra
+              ? `O = 2 · (${a * b} + ${a * h} + ${b * h}) = ${o} cm². Plus ${extra} cm² = ${total} cm².`
+              : `O = 2 · (${a * b} + ${a * h} + ${b * h}) = ${o} cm².`,
+          steps: useExtra
+            ? [
+                {label: 'Oberfläche O', math: `2 · (${a * b} + ${a * h} + ${b * h}) = ${o} cm²`},
+                {
+                  label: usePercent ? 'Zuschlag (+10 %)' : 'Klebelaschen',
+                  math: `${o} + ${extra} = ${total} cm²`,
+                },
+              ]
+            : [
+                {label: '3 Seitenpaare', math: `ab = ${a * b}, ah = ${a * h}, bh = ${b * h}`},
+                {label: 'Verdoppeln', math: `O = 2 · ${a * b + a * h + b * h} = ${o} cm²`},
+              ],
+          visual: {
+            kind: 'solid3d',
+            solid: 'cuboid',
+            dimensions: {a, b, h, unit: 'cm'},
+            label: `${a} × ${b} × ${h} cm`,
+          },
+          tag: 'Alltag',
+          archetype: 'owq-cuboid-gift',
+          difficulty: diff,
+          rng,
+          answerSpec: {kind: 'number', value: total, unit: 'cm²'},
+          preferInput: true,
+        });
+      },
+    },
+    {
+      archetype: 'owq-cuboid-open',
+      build: (rng, diff) => {
+        const scenario = rng.pick([
+          {
+            title: 'Aquarium (oben offen)',
+            unit: 'dm',
+            ranges: {a: [4, 7, 10], b: [2, 4, 6], h: [2, 4, 6]},
+            makeStory: (a: number, b: number, h: number) =>
+              `Ein oben offenes Glasaquarium ist ${a} dm lang, ${b} dm breit und ${h} dm hoch.`,
+            prompt: 'Wie viel dm² Glas werden insgesamt verbaut (Boden + 4 Seitenwände)?',
+            missing: 'Kein Deckel: Boden zählt nur 1×!',
+          },
+          {
+            title: 'Schwimmbecken fliesen',
+            unit: 'm',
+            ranges: {a: [5, 8, 12], b: [3, 5, 8], h: [2, 2, 3]},
+            makeStory: (a: number, b: number, h: number) =>
+              `Ein rechteckiges Schwimmbecken (${a} m lang, ${b} m breit, ${h} m tief) wird innen an Boden und Wänden gefliest.`,
+            prompt: 'Wie groß ist die geflieste Fläche in m²?',
+            missing: 'Oben offen: Boden 1× + 4 Wände.',
+          },
+          {
+            title: 'Zimmer streichen',
+            unit: 'm',
+            ranges: {a: [4, 6, 8], b: [3, 4, 6], h: [2, 3, 3]},
+            makeStory: (a: number, b: number, h: number) =>
+              `Ein Raum ist ${a} m lang, ${b} m breit und ${h} m hoch. Die 4 Wände und die Decke werden gestrichen (ohne Boden, Fenster vernachlässigt).`,
+            prompt: 'Wie viel m² Wand- und Deckenfläche werden gestrichen?',
+            missing: 'Ohne Boden: Decke 1× + 4 Wände.',
+          },
+          {
+            title: 'Blumenkasten (oben offen)',
+            unit: 'dm',
+            ranges: {a: [4, 8, 12], b: [2, 3, 5], h: [2, 3, 4]},
+            makeStory: (a: number, b: number, h: number) =>
+              `Ein oben offener Blumenkasten aus Holz ist ${a} dm lang, ${b} dm breit und ${h} dm hoch.`,
+            prompt: 'Wie viel dm² Holz braucht man außen für Boden und 4 Seiten?',
+            missing: 'Ohne Deckel: nur 5 Flächen.',
+          },
+        ]);
+        const dIdx = diff === 'leicht' ? 0 : diff === 'mittel' ? 1 : 2;
+        const a = rng.int(Math.max(2, scenario.ranges.a[dIdx] - 1), scenario.ranges.a[dIdx] + 2);
+        const b = rng.int(Math.max(2, scenario.ranges.b[dIdx] - 1), scenario.ranges.b[dIdx] + 1);
+        const h = rng.int(Math.max(2, scenario.ranges.h[dIdx]), scenario.ranges.h[dIdx] + 1);
+        const base = a * b;
+        const walls = 2 * a * h + 2 * b * h;
+        const area = base + walls;
+        const areaUnit = `${scenario.unit}²`;
+        return buildRichQuestion({
+          expression: `${scenario.title} · ${a} × ${b} × ${h} ${scenario.unit}`,
+          story: scenario.makeStory(a, b, h),
+          prompt: scenario.prompt,
+          correctLabel: fmtUnit(area, areaUnit),
+          wrongLabels: numericDistractors(
+            area,
+            [2 * base + walls, walls, base + a * h + b * h, a * b * h],
+            areaUnit,
+          ),
+          hint: `${scenario.missing} Formel: A = a · b + 2 · a · h + 2 · b · h.`,
+          explain: `A = ${a}·${b} + 2·${a}·${h} + 2·${b}·${h} = ${base} + ${2 * a * h} + ${2 * b * h} = ${area} ${areaUnit}.`,
+          steps: [
+            {label: '1× Boden/Decke', math: `${a} · ${b} = ${base} ${areaUnit}`},
+            {label: '4 Seitenwände', math: `2 · ${a}·${h} + 2 · ${b}·${h} = ${walls} ${areaUnit}`},
+            {label: 'Gesamt (5 Flächen)', math: `A = ${base} + ${walls} = ${area} ${areaUnit}`},
+          ],
+          visual: {
+            kind: 'solid3d',
+            solid: 'cuboid',
+            dimensions: {a, b, h, unit: scenario.unit},
+            label: `${a} × ${b} × ${h} ${scenario.unit}`,
+          },
+          tag: 'Alltag',
+          archetype: 'owq-cuboid-open',
+          difficulty: diff,
+          rng,
+          answerSpec: {kind: 'number', value: area, unit: areaUnit},
+          preferInput: true,
+        });
+      },
+    },
+    {
+      archetype: 'owq-cuboid-rev-h',
+      build: (rng, diff) => {
+        const a = rangeByDiff(diff, rng, [2, 5], [4, 8], [5, 11]);
+        const b = rangeByDiff(diff, rng, [2, 4], [3, 6], [4, 9]);
+        const h = rangeByDiff(diff, rng, [2, 5], [3, 9], [5, 13]);
+        const basePair = 2 * a * b;
+        const perimeter = 2 * (a + b);
+        const mantel = perimeter * h;
+        const o = basePair + mantel;
+        return buildRichQuestion({
+          expression: `Quader · O = ${o} cm² · a = ${a} cm · b = ${b} cm`,
+          prompt: `Ein Quader hat den Oberflächeninhalt O = ${o} cm². Wie hoch ist er (h = ?)?`,
+          correctLabel: fmtUnit(h, 'cm'),
+          wrongLabels: numericDistractors(
+            h,
+            [Math.round(o / (a * b)), Math.round(mantel / (a + b)), Math.round((o - a * b) / perimeter), h + 2],
+            'cm',
+          ),
+          hint: 'Ziehe zuerst Boden und Deckel (2 · a · b) von O ab. Teile den Rest durch den Umfang 2 · (a + b).',
+          explain: `M = ${o} − ${basePair} = ${mantel} cm². Umfang u = 2 · (${a} + ${b}) = ${perimeter} cm. Also h = ${mantel} : ${perimeter} = ${h} cm.`,
+          steps: [
+            {label: 'Boden & Deckel abziehen', math: `M = ${o} − 2 · ${a} · ${b} = ${mantel} cm²`},
+            {label: 'Grundumfang u', math: `u = 2 · (${a} + ${b}) = ${perimeter} cm`},
+            {label: 'Höhe h', math: `h = ${mantel} : ${perimeter} = ${h} cm`},
+          ],
+          visual: {
+            kind: 'solid3d',
+            solid: 'cuboid',
+            dimensions: {a, b, h, unit: 'cm', unknownDimension: 'h'},
+            label: `O = ${o} cm²`,
+          },
+          tag: 'Umkehraufgabe',
+          archetype: 'owq-cuboid-rev-h',
+          difficulty: diff,
+          rng,
+          answerSpec: {kind: 'number', value: h, unit: 'cm'},
+          preferInput: true,
+        });
+      },
+    },
+    {
+      archetype: 'owq-compare',
+      build: (rng, diff) => {
+        const equalVolPairs: ReadonlyArray<readonly [number, number, number, number]> = [
+          [2, 4, 2, 1],
+          [3, 9, 3, 1],
+          [4, 8, 4, 2],
+          [4, 8, 8, 1],
+          [6, 9, 6, 4],
+          [6, 12, 6, 3],
+        ];
+        let a: number;
+        let l: number;
+        let w: number;
+        let h: number;
+        const useEqualVol = rng.chance(0.5);
+        if (useEqualVol) {
+          const pool = diff === 'leicht' ? equalVolPairs.slice(0, 3) : equalVolPairs;
+          [a, l, w, h] = rng.pick(pool);
+        } else {
+          a = rangeByDiff(diff, rng, [3, 5], [4, 8], [6, 11]);
+          l = rangeByDiff(diff, rng, [3, 7], [5, 11], [7, 14]);
+          w = rangeByDiff(diff, rng, [2, 5], [3, 7], [4, 9]);
+          h = rangeByDiff(diff, rng, [2, 5], [3, 7], [4, 9]);
+          if (6 * a * a === 2 * (l * w + l * h + w * h)) l += 1;
+        }
+        const oCube = 6 * a * a;
+        const oCuboid = 2 * (l * w + l * h + w * h);
+        const diffArea = Math.abs(oCube - oCuboid);
+
+        if (rng.chance(0.5)) {
+          const winner =
+            oCube > oCuboid
+              ? `Der Würfel (um ${diffArea} cm² größer)`
+              : `Der Quader (um ${diffArea} cm² größer)`;
+          const loser =
+            oCube > oCuboid
+              ? `Der Quader (um ${diffArea} cm² größer)`
+              : `Der Würfel (um ${diffArea} cm² größer)`;
+          return buildRichQuestion({
+            expression: `Würfel a = ${a} cm  vs.  Quader ${l}×${w}×${h} cm`,
+            story: useEqualVol
+              ? `Beide Körper haben genau dasselbe Volumen (V = ${a ** 3} cm³)!`
+              : `Vergleiche den Papierverbrauch für einen Würfel (a = ${a} cm) und einen Quader (${l} × ${w} × ${h} cm).`,
+            prompt: 'Welcher Körper hat den größeren Oberflächeninhalt?',
+            correctLabel: winner,
+            wrongLabels: [
+              loser,
+              'Beide sind genau gleich groß',
+              oCube > oCuboid
+                ? `Der Würfel (um ${diffArea * 2} cm² größer)`
+                : `Der Quader (um ${diffArea * 2} cm² größer)`,
+            ],
+            hint: 'Berechne O_Würfel = 6 · a² und O_Quader = 2 · (ab + ah + bh) und vergleiche.',
+            explain: `Würfel: O = 6 · ${a}² = ${oCube} cm². Quader: O = 2 · (${l * w} + ${l * h} + ${w * h}) = ${oCuboid} cm². Unterschied: ${diffArea} cm².`,
+            steps: [
+              {label: 'Würfel', math: `O = 6 · ${a}² = ${oCube} cm²`},
+              {label: 'Quader', math: `O = 2 · (${l * w} + ${l * h} + ${w * h}) = ${oCuboid} cm²`},
+              {label: 'Unterschied', math: `|${oCube} − ${oCuboid}| = ${diffArea} cm²`},
+            ],
+            visual: rng.chance(0.5)
+              ? {
+                  kind: 'solid3d',
+                  solid: 'cuboid',
+                  dimensions: {a: l, b: w, h, unit: 'cm'},
+                  label: `Quader ${l}×${w}×${h} cm (vs. Würfel ${a} cm)`,
+                }
+              : {
+                  kind: 'solid3d',
+                  solid: 'cube',
+                  dimensions: {a, unit: 'cm'},
+                  label: `Würfel ${a} cm (vs. Quader ${l}×${w}×${h} cm)`,
+                },
+            tag: 'Vergleich',
+            archetype: 'owq-compare',
+            difficulty: diff,
+            rng,
+            forceChoice: true,
+          });
+        }
+
+        return buildRichQuestion({
+          expression: `Würfel a = ${a} cm  vs.  Quader ${l}×${w}×${h} cm`,
+          story: `Ein Würfel (a = ${a} cm) und ein Quader (${l} × ${w} × ${h} cm) werden komplett beklebt.`,
+          prompt: 'Um wie viele cm² unterscheiden sich ihre Oberflächeninhalte?',
+          correctLabel: fmtUnit(diffArea, 'cm²'),
+          wrongLabels: numericDistractors(diffArea, [oCube, oCuboid, Math.round(diffArea / 2), diffArea + 6], 'cm²'),
+          hint: 'Berechne beide Oberflächeninhalte getrennt und ziehe den kleineren vom größeren ab.',
+          explain: `Würfel: ${oCube} cm², Quader: ${oCuboid} cm². Differenz: ${Math.max(oCube, oCuboid)} − ${Math.min(oCube, oCuboid)} = ${diffArea} cm².`,
+          steps: [
+            {label: 'Würfel', math: `O₁ = 6 · ${a}² = ${oCube} cm²`},
+            {label: 'Quader', math: `O₂ = 2 · (${l * w} + ${l * h} + ${w * h}) = ${oCuboid} cm²`},
+            {label: 'Differenz', math: `${Math.max(oCube, oCuboid)} − ${Math.min(oCube, oCuboid)} = ${diffArea} cm²`},
+          ],
+          visual: {
+            kind: 'solid3d',
+            solid: 'cuboid',
+            dimensions: {a: l, b: w, h, unit: 'cm'},
+            label: `Quader ${l}×${w}×${h} cm`,
+          },
+          tag: 'Vergleich',
+          archetype: 'owq-compare',
+          difficulty: diff,
+          rng,
+          answerSpec: {kind: 'number', value: diffArea, unit: 'cm²'},
+        });
+      },
+    },
+    {
+      archetype: 'owq-units',
+      build: (rng, diff) => {
+        const isCube = rng.chance(0.45);
+        if (isCube) {
+          const aDm = rangeByDiff(diff, rng, [2, 5], [3, 8], [5, 11]);
+          const aCm = aDm * 10;
+          const oDm2 = 6 * aDm * aDm;
+          return buildRichQuestion({
+            expression: `Würfel · a = ${aCm} cm  →  O in dm²`,
+            prompt: 'Berechne den Oberflächeninhalt O des Würfels in dm²!',
+            correctLabel: fmtUnit(oDm2, 'dm²'),
+            wrongLabels: numericDistractors(oDm2, [oDm2 * 10, oDm2 * 100, aDm * aDm, 6 * aDm], 'dm²'),
+            hint: `Wandle zuerst in dm um (${aCm} cm = ${aDm} dm) — oder teile cm² am Ende durch 100!`,
+            explain: `${aCm} cm = ${aDm} dm. O = 6 · ${aDm}² = ${oDm2} dm² (= ${oDm2 * 100} cm²).`,
+            steps: [
+              {label: 'Einheit umrechnen', math: `a = ${aCm} cm = ${aDm} dm`},
+              {label: 'Oberfläche in dm²', math: `O = 6 · ${aDm}² = ${oDm2} dm²`},
+            ],
+            visual: {
+              kind: 'solid3d',
+              solid: 'cube',
+              dimensions: {a: aCm, unit: 'cm'},
+              label: `a = ${aCm} cm`,
+            },
+            tag: 'Einheiten',
+            archetype: 'owq-units',
+            difficulty: diff,
+            rng,
+            answerSpec: {kind: 'number', value: oDm2, unit: 'dm²'},
+          });
+        }
+        const aDm = rangeByDiff(diff, rng, [2, 4], [3, 6], [4, 8]);
+        const bDm = rangeByDiff(diff, rng, [1, 3], [2, 5], [3, 6]);
+        const hDm = rangeByDiff(diff, rng, [1, 3], [2, 4], [2, 6]);
+        const bCm = bDm * 10;
+        const hCm = hDm * 10;
+        const oDm2 = 2 * (aDm * bDm + aDm * hDm + bDm * hDm);
+        const expr =
+          diff === 'leicht'
+            ? `a = ${aDm} dm · b = ${bDm} dm · h = ${hCm} cm`
+            : `a = ${aDm} dm · b = ${bCm} cm · h = ${hCm} cm`;
+        const wrongUnconverted =
+          diff === 'leicht'
+            ? 2 * (aDm * bDm + aDm * hCm + bDm * hCm)
+            : 2 * (aDm * bCm + aDm * hCm + bCm * hCm);
+        return buildRichQuestion({
+          expression: `Quader · ${expr}`,
+          prompt: 'Achtung, verschiedene Einheiten! Berechne den Oberflächeninhalt O in dm².',
+          correctLabel: fmtUnit(oDm2, 'dm²'),
+          wrongLabels: numericDistractors(
+            oDm2,
+            [wrongUnconverted, oDm2 * 10, aDm * bDm + aDm * hDm + bDm * hDm, aDm * bDm * hDm],
+            'dm²',
+          ),
+          hint: 'Bringe zuerst alle Längen auf Dezimeter (10 cm = 1 dm).',
+          explain: `In dm: a = ${aDm}, b = ${bDm}, h = ${hDm}. O = 2 · (${aDm * bDm} + ${aDm * hDm} + ${bDm * hDm}) = ${oDm2} dm².`,
+          steps: [
+            {label: 'In dm umwandeln', math: `a = ${aDm} dm, b = ${bDm} dm, h = ${hDm} dm`},
+            {label: 'Oberfläche', math: `O = 2 · (${aDm * bDm} + ${aDm * hDm} + ${bDm * hDm}) = ${oDm2} dm²`},
+          ],
+          visual: {
+            kind: 'solid3d',
+            solid: 'cuboid',
+            dimensions: {a: aDm, b: bDm, h: hDm, unit: 'dm'},
+            showDimensions: false,
+            label: expr,
+          },
+          tag: 'Einheiten',
+          archetype: 'owq-units',
+          difficulty: diff,
+          rng,
+          answerSpec: {kind: 'number', value: oDm2, unit: 'dm²'},
+        });
+      },
+    },
+    {
+      archetype: 'owq-error-concept',
+      build: (rng, diff) => {
+        const variant = rng.int(0, 3);
+        const who = rng.pick(names);
+        if (variant === 0) {
+          const a = rng.int(3, 8);
+          const b = rng.int(2, 6);
+          const h = rng.int(2, 7);
+          const half = a * b + a * h + b * h;
+          return buildRichQuestion({
+            expression: `${who}: O = ${a}·${b} + ${a}·${h} + ${b}·${h} = ${half} cm²`,
+            story: `${who} berechnet den Oberflächeninhalt eines Quaders (${a} × ${b} × ${h} cm).`,
+            prompt: 'Welcher Fehler ist passiert?',
+            correctLabel: `Vergessen zu verdoppeln (richtig: ${2 * half} cm²)`,
+            wrongLabels: [
+              'Alle drei Zahlen müssen multipliziert werden',
+              `Das Ergebnis hätte halbiert werden müssen (richtig: ${Math.max(2, Math.round(half / 2))} cm²)`,
+              'Die Rechnung ist komplett richtig',
+            ],
+            hint: 'Ein Quader hat 6 Flächen — jedes Rechteck liegt sich zweimal gegenüber.',
+            explain: `O = 2 · (${a * b} + ${a * h} + ${b * h}) = 2 · ${half} = ${2 * half} cm².`,
+            visual: {kind: 'solid3d', solid: 'cuboid', dimensions: {a, b, h, unit: 'cm'}, initialUnfold: 0.55},
+            tag: 'Fehlersuche',
+            archetype: 'owq-error-concept',
+            difficulty: diff,
+            rng,
+            forceChoice: true,
+          });
+        }
+        if (variant === 1) {
+          const a = rng.int(3, 10);
+          return buildRichQuestion({
+            expression: `${who}: O = 6 · ${a} = ${6 * a} cm²`,
+            story: `${who} möchte den Oberflächeninhalt eines Würfels mit a = ${a} cm berechnen.`,
+            prompt: 'Was ist an der Rechnung falsch?',
+            correctLabel: `a wurde nicht quadriert — richtig: 6 · ${a}² = ${6 * a * a} cm²`,
+            wrongLabels: [
+              `Es sind 12 Flächen — richtig: 12 · ${a} = ${12 * a} cm²`,
+              `Es muss 4 · ${a} = ${4 * a} cm² heißen`,
+              'Die Rechnung ist komplett richtig',
+            ],
+            hint: 'Eine Quadratfläche ist a · a = a², nicht einfach a.',
+            explain: `O = 6 · a² = 6 · ${a * a} = ${6 * a * a} cm².`,
+            visual: {kind: 'solid3d', solid: 'cube', dimensions: {a, unit: 'cm'}},
+            tag: 'Fehlersuche',
+            archetype: 'owq-error-concept',
+            difficulty: diff,
+            rng,
+            forceChoice: true,
+          });
+        }
+        if (variant === 2) {
+          const a = rng.pick([2, 3, 4, 5, 7, 8, 9]);
+          return buildRichQuestion({
+            expression: `${who}: O = ${a} · ${a} · ${a} = ${a ** 3} cm²`,
+            story: `${who} sucht den Oberflächeninhalt eines Würfels mit a = ${a} cm.`,
+            prompt: 'Warum stimmt das Ergebnis nicht?',
+            correctLabel: `Das ist das Volumen V — Oberfläche ist 6 · ${a}² = ${6 * a * a} cm²`,
+            wrongLabels: [
+              `Richtig wäre 6 · ${a}³ = ${6 * a ** 3} cm²`,
+              'Nur die Einheit müsste m² sein',
+              'Die Rechnung ist komplett richtig',
+            ],
+            hint: 'a · a · a = a³ berechnet das Volumen (Rauminhalt), nicht die Oberfläche.',
+            explain: `Für die Oberfläche zählt man die 6 Quadrate: O = 6 · ${a}² = ${6 * a * a} cm².`,
+            visual: {kind: 'solid3d', solid: 'cube', dimensions: {a, unit: 'cm'}},
+            tag: 'Fehlersuche',
+            archetype: 'owq-error-concept',
+            difficulty: diff,
+            rng,
+            forceChoice: true,
+          });
+        }
+        const k = diff === 'leicht' ? 2 : rng.pick([2, 3, 4]);
+        const word = k === 2 ? 'verdoppelt' : k === 3 ? 'verdreifacht' : 'vervierfacht';
+        return buildRichQuestion({
+          expression: `Kantenlänge a → ${k} · a`,
+          prompt: `Die Kantenlänge eines Würfels wird ${word}. Wie verändert sich sein Oberflächeninhalt O?`,
+          correctLabel: `Er wird ${k * k}-mal so groß`,
+          wrongLabels: [
+            `Er wird ${k}-mal so groß`,
+            `Er wird ${k ** 3}-mal so groß`,
+            `Er wird ${2 * k}-mal so groß`,
+          ],
+          hint: 'Setze (k · a) in O = 6 · a² ein: 6 · (k · a)² = k² · (6 · a²).',
+          explain: `Weil a quadriert wird, vergrößert sich jede Fläche um ${k}² = ${k * k}. Die Oberfläche wird ${k * k}-mal so groß.`,
+          steps: [
+            {label: 'Neue Kante einsetzen', math: `O_neu = 6 · (${k}a)² = 6 · ${k * k} · a²`},
+            {label: 'Vergleich', math: `O_neu = ${k * k} · O_alt`},
+          ],
+          visual: {kind: 'solid3d', solid: 'cube', dimensions: {a: 3, unit: 'cm'}, showDimensions: false},
+          tag: 'Konzept',
+          archetype: 'owq-error-concept',
+          difficulty: diff,
+          rng,
+          forceChoice: true,
+        });
+      },
+    },
+  ];
+}
+
 // 4. Quader
 function quaderFactories(): ArchetypeFactory[] {
   return [
@@ -1895,6 +2685,7 @@ export function generateKoerperRound(
   if (low.includes('bastelvorlage')) factories = bastelvorlageFactories();
   else if (low.includes('karel')) factories = karel3dFactories();
   else if (low.includes('erkennen')) factories = koerperErkennenFactories();
+  else if (low.includes('oberflächeninhalt')) factories = oberflaecheWuerfelQuaderFactories();
   else if (low.includes('quader')) factories = quaderFactories();
   else if (low.includes('prisma')) factories = prismaFactories();
   else if (low.includes('zylinder')) factories = zylinderFactories();

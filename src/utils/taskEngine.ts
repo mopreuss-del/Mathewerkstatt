@@ -543,6 +543,12 @@ export function getTopicConcept(category: string, item: string): TopicConcept {
         summary: 'Drehe den 3D-Körper und markiere jede Fläche per Klick, um keine doppelt zu zählen. Für alle ebenflächigen Körper gilt der Eulersche Polyedersatz.',
         formula: 'E − K + F = 2',
       };
+    if (low.includes('oberflächeninhalt'))
+      return {
+        title: 'Oberflächeninhalt: Würfel & Quader',
+        summary: 'Der Oberflächeninhalt O ist die Summe aller 6 Außenflächen (in cm², dm² oder m²). Beim Würfel sind alle 6 Quadrate gleich groß; beim Quader gibt es 3 Paare gegenüberliegender Rechtecke. Ist ein Körper oben offen (ohne Deckel), fallen Deckfläche bzw. eine Fläche weg!',
+        formula: 'O_Würfel = 6 · a²   |   O_Quader = 2 · (a·b + a·h + b·h)',
+      };
     if (low.includes('quader'))
       return {
         title: 'Quader: Volumen & Oberfläche',

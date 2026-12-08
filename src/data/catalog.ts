@@ -95,6 +95,7 @@ export const catalog: TopicCategory[] = [
       'Bastelvorlage',
       'Karel 3D',
       'Körper erkennen',
+      'Oberflächeninhalt: Würfel & Quader',
       'Quader',
       'Prisma',
       'Zylinder',
@@ -1595,6 +1596,48 @@ export function generateTopicQuestion(category: string, item: string, i: number)
         },
       );
     }
+    if (item.includes('Oberflächeninhalt')) {
+      if (i % 2 === 0) {
+        const a = 3 + (i % 7);
+        const o = 6 * a * a;
+        return numericQuestion(
+          `Würfel: a = ${a} cm. Oberfläche O = ?`,
+          o,
+          ' cm²',
+          'Ein Würfel hat 6 gleich große Quadratflächen: O = 6 · a².',
+          `O = 6 · ${a}² = 6 · ${a * a} = ${o} cm².`,
+          i,
+          a * 2,
+          {
+            kind: 'solid3d',
+            solid: 'cube',
+            dimensions: {a, unit: 'cm'},
+            label: 'Würfel',
+            initialUnfold: 0.4,
+          },
+        );
+      }
+      const a = 3 + (i % 5);
+      const b = 2 + (i % 4);
+      const h = 4 + (i % 5);
+      const o = 2 * (a * b + a * h + b * h);
+      return numericQuestion(
+        `Quader: a = ${a} cm, b = ${b} cm, h = ${h} cm. Oberfläche O = ?`,
+        o,
+        ' cm²',
+        'Ein Quader hat 3 Paare gegenüberliegender Rechtecke: O = 2 · (a·b + a·h + b·h).',
+        `O = 2 · (${a * b} + ${a * h} + ${b * h}) = ${o} cm².`,
+        i,
+        6,
+        {
+          kind: 'solid3d',
+          solid: 'cuboid',
+          dimensions: {a, b, h, unit: 'cm'},
+          label: 'Quader',
+          initialUnfold: 0.4,
+        },
+      );
+    }
     if (item.includes('Kegel') || item.includes('Pyramide') || item.includes('Prisma') || item.includes('Quader')) {
       const a = i + 2;
       const b = i + 3;
@@ -2318,6 +2361,7 @@ export function questionCount(category: string, item: string): number {
   if (category === 'Kopfrechnen' && item.includes('Multiplizieren')) return 7;
   if (category === 'Wahrscheinlichkeit' && item.includes('Kombinieren')) return 15;
   if (category === 'Fläche' && item.includes('Trapez')) return 13;
+  if (category === 'Körper' && item.includes('Oberflächeninhalt')) return 12;
   return (category === 'Bruch' && item === 'Bruchregeln') ||
     (category === 'Körper' && item === 'Verschiedene Körper')
     ? 7

@@ -42,6 +42,7 @@
     font-family: var(--font-sans);
     color: var(--color-ink);
     background-color: var(--color-canvas);
+    overflow-x: clip;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -50,6 +51,7 @@
     margin: 0;
     min-width: 320px;
     min-height: 100vh;
+    overflow-x: clip;
     background-color: var(--color-canvas);
     background-image:
       radial-gradient(62% 48% at 10% 0%, rgba(255, 244, 232, 0.92) 0%, rgba(255, 244, 232, 0) 70%),
@@ -58,6 +60,18 @@
       radial-gradient(48% 40% at 14% 86%, rgba(238, 228, 212, 0.52) 0%, rgba(238, 228, 212, 0) 70%);
     background-attachment: fixed;
     color: var(--color-ink);
+  }
+
+  @media (max-width: 1023px) {
+    body {
+      background-attachment: scroll;
+    }
+  }
+
+  input[type="search"] {
+    -webkit-appearance: none;
+    appearance: none;
+    line-height: normal;
   }
 
   h1, h2, h3, h4 {
@@ -415,6 +429,16 @@
 
 .editorial-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(140, 126, 104, 0.56);
+}
+
+/* Hidden scrollbar for horizontal touch tab tracks */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Fallback for browsers without backdrop-filter support */

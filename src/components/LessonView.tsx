@@ -398,7 +398,7 @@ export function LessonView({
         className="atelier-card rounded-[22px] overflow-hidden"
       >
         {/* Clean unboxed header (zero static pills) */}
-        <div className="px-5 py-3.5 border-b border-border/70 flex items-center justify-between gap-3">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-border/70 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs text-ink-subtle min-w-0">
             <span className="font-mono tabular-nums font-bold text-accent">
               {String(idx + 1).padStart(2, '0')}
@@ -435,7 +435,7 @@ export function LessonView({
           )}
         </div>
 
-        <div className="p-5">
+        <div className="p-4 sm:p-5">
           {question.visual && (
             <div className="mb-4">
               <MathVisual spec={question.visual} autoActivate3D={auto3D} />
@@ -447,7 +447,7 @@ export function LessonView({
           )}
 
           <div className="mb-3">
-            <span className="inline-block font-mono text-base sm:text-lg font-semibold text-indigo-math bg-indigo-soft rounded-xl px-3.5 py-2 leading-snug">
+            <span className="inline-block max-w-full break-words font-mono text-base sm:text-lg font-semibold text-indigo-math bg-indigo-soft rounded-xl px-3.5 py-2 leading-snug">
               {question.expression}
             </span>
           </div>
@@ -670,8 +670,8 @@ export function LessonView({
           )}
 
           {/* Task Action Footer */}
-          <div className="mt-4 pt-3.5 border-t border-border/70 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-4">
+          <div className="mt-4 pt-3.5 border-t border-border/70 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <button
                 type="button"
                 onClick={() => handleToggleHint(idx)}
@@ -705,12 +705,12 @@ export function LessonView({
               </button>
             </div>
 
-            <div className="flex items-center gap-2 ml-auto">
+            <div className="flex items-center justify-end gap-2 w-full sm:w-auto sm:ml-auto">
               {!state.checked ? (
                 <button
                   type="button"
                   onClick={() => handleCheckTask(idx)}
-                  className="h-9 px-4 rounded-xl bg-ink text-white hover:bg-ink/90 text-xs font-semibold transition-all duration-150 inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+                  className="h-10 sm:h-9 w-full sm:w-auto justify-center px-4 rounded-xl bg-ink text-white hover:bg-ink/90 text-xs font-semibold transition-all duration-150 inline-flex items-center gap-2 whitespace-nowrap shrink-0"
                 >
                   <span>Prüfen</span>
                   <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -721,7 +721,7 @@ export function LessonView({
                     <button
                       type="button"
                       onClick={() => handleRetryTask(idx)}
-                      className="h-9 px-3 rounded-xl border border-border bg-white hover:bg-surface-muted/60 text-xs font-medium text-ink-muted hover:text-ink transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                      className="h-10 sm:h-9 flex-1 sm:flex-initial justify-center px-3 rounded-xl border border-border bg-white hover:bg-surface-muted/60 text-xs font-medium text-ink-muted hover:text-ink transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                     >
                       <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Nochmal versuchen</span>
@@ -731,7 +731,7 @@ export function LessonView({
                     <button
                       type="button"
                       onClick={() => setActiveIdx(idx + 1)}
-                      className="h-9 px-4 rounded-xl bg-indigo-math text-white hover:bg-indigo-math/90 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                      className="h-10 sm:h-9 flex-1 sm:flex-initial justify-center px-4 rounded-xl bg-indigo-math text-white hover:bg-indigo-math/90 text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                     >
                       <span>Weiter</span>
                       <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -805,7 +805,7 @@ export function LessonView({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="w-full sm:w-auto min-w-0 flex flex-wrap items-center justify-between sm:justify-end gap-2">
           <GlassSegmentedControl<LessonMode>
             ariaLabel="Lernmodus"
             value={mode}
@@ -854,7 +854,7 @@ export function LessonView({
             aria-label="Aufgabensteuerung"
             className="glass-panel rounded-2xl p-2.5 flex flex-wrap items-center justify-between gap-2.5"
           >
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
               {rich && (
                 <GlassSegmentedControl<TaskDifficulty>
                   ariaLabel="Schwierigkeitsgrad"
@@ -885,7 +885,7 @@ export function LessonView({
               />
             </div>
 
-            <div className="flex items-center gap-3 ml-auto">
+            <div className="w-full sm:w-auto flex items-center justify-between sm:justify-end gap-3 sm:ml-auto">
               <span className="font-mono tabular-nums text-xs text-ink-muted whitespace-nowrap">
                 <strong className="text-ink font-semibold">{correctCount}</strong>/{total} richtig
               </span>

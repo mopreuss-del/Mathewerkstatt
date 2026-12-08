@@ -677,10 +677,10 @@ export function AdminPanelView({
       {/* TAB 1: ACCOUNTS, TEACHERS & DELETE */}
       {tab === 'accounts' && (
         <div className="space-y-4">
-          <section className="atelier-card rounded-[22px] p-5 space-y-4">
+          <section className="atelier-card rounded-[22px] p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
-                <label className="relative flex-1 min-w-[200px] max-w-xs">
+              <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0 w-full sm:w-auto">
+                <label className="relative flex-1 min-w-0 w-full sm:min-w-[180px] sm:max-w-xs">
                   <Search
                     className="w-3.5 h-3.5 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2"
                     aria-hidden="true"
@@ -695,7 +695,7 @@ export function AdminPanelView({
                   />
                 </label>
 
-                <div className="inline-flex items-center gap-1 p-1 bg-canvas border border-border rounded-xl">
+                <div className="inline-flex max-w-full overflow-x-auto no-scrollbar items-center gap-1 p-1 bg-canvas border border-border rounded-xl">
                   {(['all', 'admin', 'lehrer', 'schueler'] as RoleFilter[]).map((rf) => (
                     <button
                       key={rf}
@@ -1465,9 +1465,9 @@ export function AdminPanelView({
 
       {/* TAB 3: AUDIT LOG */}
       {tab === 'audit' && (
-        <section className="atelier-card rounded-[22px] p-5 space-y-4">
+        <section className="atelier-card rounded-[22px] p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 flex-1 min-w-[220px]">
+            <div className="flex items-center gap-2.5 flex-1 min-w-0 w-full sm:w-auto">
               <input
                 type="search"
                 value={auditFilter}

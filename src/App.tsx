@@ -53,6 +53,7 @@ function MathewerkstattShell() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [explorerSpec, setExplorerSpec] = useState<Solid3DSpec | null>(null);
   const [explorerReturnView, setExplorerReturnView] = useState<AppView>('dashboard');
+  const [teacherInitialClassId, setTeacherInitialClassId] = useState<string | null>(null);
 
   // Student classroom summary for sidebar badge & dashboard notices
   const [pendingInvites, setPendingInvites] = useState<ClassInvite[]>([]);
@@ -60,7 +61,18 @@ function MathewerkstattShell() {
   const [openTestsCount, setOpenTestsCount] = useState<number>(0);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const mobileSearchInputRef = useRef<HTMLInputElement>(null);
   const toastTimerRef = useRef<number | null>(null);
+
+  const focusVisibleSearch = useCallback(() => {
+    const desktopEl = searchInputRef.current;
+    if (desktopEl && desktopEl.offsetParent !== null) {
+      desktopEl.focus();
+      return;
+    }
+    mobileSearchInputRef.current?.focus();
+    mobileSearchInputRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
+  }, []);
 
   const notify = useCallback((message: string) => {
     setToastMessage(message);
@@ -121,7 +133,13 @@ function MathewerkstattShell() {
         notify(res.error);
         return;
       }
-      notify(`Du bist jetzt Mitglied in „${invite.className}“.`);
+      if (user.role === 'lehrer' || user.role === 'admin') {
+        notify(
+          `Du bist jetzt als Lehrkraft in „${invite.className}“ und kannst sie im Lehrer-Panel verwalten.`,
+        );
+      } else {
+        notify(`Du bist jetzt Mitglied in „${invite.className}“.`);
+      }
       await refreshStudentData();
     },
     [user, notify, refreshStudentData],
@@ -209,6 +227,7 @@ function MathewerkstattShell() {
     (view === 'admin' && !canAccessAdmin);
 
   const isWideView = view === 'explorer';
+  const isFullDesktopMain = view === 'explorer' || view === 'teacher' || view === 'admin';
   const explorerBackLabel =
     explorerReturnView === 'lesson'
       ? `„${activeItem}“`
@@ -220,7 +239,7 @@ function MathewerkstattShell() {
 
   return (
     <SolidExplorerProvider value={explorerContextValue}>
-      <div className="min-h-screen text-ink flex flex-col">
+      <div className="min-h-screen w-full overflow-x-clip text-ink flex flex-col">
         <TopBar
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
@@ -229,13 +248,14 @@ function MathewerkstattShell() {
           onOpenAuth={() => setAuthModal('login')}
           onStreakClick={handleStreakClick}
           searchInputRef={searchInputRef}
+          wideOnTablet={isWideView}
         />
 
         <div
-          className={`w-full max-w-[1480px] mx-auto flex-1 px-4 sm:px-6 lg:px-8 py-5 lg:py-7 grid grid-cols-1 gap-6 lg:gap-7 items-start ${
+          className={`w-full max-w-[1480px] mx-auto flex-1 px-4 sm:px-6 lg:px-8 py-4 sm:py-6 lg:py-7 block lg:grid lg:gap-7 items-start ${
             isWideView
-              ? 'lg:grid-cols-[264px_minmax(0,1fr)]'
-              : 'lg:grid-cols-[264px_minmax(0,1fr)] xl:grid-cols-[264px_minmax(0,1fr)_280px]'
+              ? 'lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[264px_minmax(0,1fr)]'
+              : 'lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[264px_minmax(0,1fr)_280px]'
           }`}
         >
           <TopicSidebar
@@ -259,8 +279,20 @@ function MathewerkstattShell() {
             onOpenAuth={() => setAuthModal('login')}
           />
 
-        <main className="min-w-0">
-          <MobileSearchBar searchQuery={searchQuery} onSearchChange={setSearchQuery} />
+        <main
+          className={`w-full min-w-0 mx-auto ${
+            isWideView
+              ? 'max-w-[960px] lg:max-w-none'
+              : isFullDesktopMain
+                ? 'max-w-[820px] lg:max-w-none'
+                : 'max-w-[820px] xl:max-w-none'
+          }`}
+        >
+          <MobileSearchBar
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            inputRef={mobileSearchInputRef}
+          />
 
           {showDashboardFallback && (
             <DashboardView
@@ -270,7 +302,7 @@ function MathewerkstattShell() {
                 handleSelectTopic('Prüfungsgrundlagen', 'Teamquiz', 'teamquiz')
               }
               onStartMistakeReview={() => openView('mistakes')}
-              onFocusSearch={() => searchInputRef.current?.focus()}
+              onFocusSearch={focusVisibleSearch}
               onOpenAuth={(mode) => setAuthModal(mode)}
               showGuestNotice={showGuestNotice}
               onDismissGuestNotice={() => setShowGuestNotice(false)}
@@ -311,6 +343,14 @@ function MathewerkstattShell() {
             <StudentClassesView
               onBackHome={handleGoHome}
               onOpenAuth={() => setAuthModal('login')}
+              onOpenTeacherClass={
+                canAccessTeacher
+                  ? (classId) => {
+                      setTeacherInitialClassId(classId);
+                      openView('teacher');
+                    }
+                  : undefined
+              }
               onDataChanged={() => void refreshStudentData()}
               onNotify={notify}
             />
@@ -318,9 +358,12 @@ function MathewerkstattShell() {
 
           {view === 'teacher' && canAccessTeacher && (
             <TeacherPanelView
+              initialClassId={teacherInitialClassId}
+              onConsumeInitialClassId={() => setTeacherInitialClassId(null)}
               onBackHome={handleGoHome}
               onOpenAdminPanel={canAccessAdmin ? () => openView('admin') : undefined}
               onSelectTopic={(cat, itm) => handleSelectTopic(cat, itm)}
+              onDataChanged={() => void refreshStudentData()}
               onNotify={notify}
             />
           )}
@@ -333,29 +376,29 @@ function MathewerkstattShell() {
             />
           )}
 
-          <footer className="mt-10 pt-4 border-t border-border flex flex-wrap items-center justify-between gap-3 text-xs text-ink-subtle">
+          <footer className="mt-10 pt-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] border-t border-border flex flex-col sm:flex-row items-center justify-between text-center sm:text-left gap-3 text-xs text-ink-subtle">
             <span>
               Mathewerkstatt <span className="text-accent px-1">•</span> Lernen darf leicht sein.
             </span>
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
               <button
                 type="button"
                 onClick={() => notify('Barrierefreie Tastaturnavigation und Kontraste aktiv.')}
-                className="hover:text-ink transition-colors"
+                className="hover:text-ink transition-colors py-1"
               >
                 Barrierefreiheit
               </button>
               <button
                 type="button"
                 onClick={() => setToolModal('formulas')}
-                className="hover:text-ink transition-colors"
+                className="hover:text-ink transition-colors py-1"
               >
                 Formelsammlung
               </button>
               <button
                 type="button"
                 onClick={() => setToolModal('calculator')}
-                className="hover:text-ink transition-colors"
+                className="hover:text-ink transition-colors py-1"
               >
                 Rechenzeile
               </button>
@@ -404,7 +447,7 @@ function MathewerkstattShell() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 glass-toast text-white text-xs font-medium px-4 py-2.5 rounded-2xl whitespace-nowrap max-w-[92vw] truncate"
+          className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-50 glass-toast text-white text-xs font-medium px-4 py-2.5 rounded-2xl whitespace-nowrap max-w-[calc(100vw-2rem)] truncate text-center"
         >
           {toastMessage}
         </div>

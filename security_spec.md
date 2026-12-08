@@ -11,6 +11,7 @@
 8. **Registration Lock**: When `/settings/platform.allowRegistration == false`, only Admins may create new `/users/{userId}` documents.
 9. **Primary Admin Protection**: The `admin` account cannot be demoted or deleted, and an Admin cannot delete their own account or own `/admins/{uid}` grant.
 10. **Strict Timestamps & Bounds**: `createdAt`/`updatedAt` must equal `request.time`. Every string, map, and array is bounded with element validation.
+11. **Co-Teacher Classroom Authority (Master Gate)**: Any authenticated account verified via `isTeacher()` (immutable `/users/{uid}.role in ['lehrer', 'admin']` or `/teachers/{uid}` grant) who is either the class creator (`teacherUid`) or enrolled in `memberUids` can fully manage that class (edit details/notice/roster, delete class, manage invitations, create/update/delete tests, view/delete submissions). Students in `memberUids` (`role == 'schueler'`), outsider teachers not in the class, and demoted accounts receive zero class management privileges; removing a teacher from `memberUids` or revoking their `lehrer` role synchronously revokes all access.
 
 ## 2. The "Dirty Dozen" Adversarial Payloads
 
@@ -28,3 +29,7 @@
 | 10 | `/settings/platform` | `u1` (student) | Settings Tampering | `update` `{ allowRegistration: false }` | `PERMISSION_DENIED` |
 | 11 | `/users/u1` | `u1` (student) | Forged Timestamp | `update` with client timestamp instead of `request.time` | `PERMISSION_DENIED` |
 | 12 | `/users/u1` | `u1` (student) | Value Poisoning | `update` with `progress.points: 999999999` or oversized `bookmarks` | `PERMISSION_DENIED` |
+| 13 | `/classes/c1` | `student_member` (`role: schueler` in `memberUids`) | Co-Teacher Spoofing | `update` changing `{ notice: "Kein Test!" }` or `delete` | `PERMISSION_DENIED` |
+| 14 | `/classes/c1/tests/t1` | `outsider_teacher` (`role: lehrer`, NOT in `memberUids`) | Cross-Class Escalation | `create` / `delete` test in another teacher's class | `PERMISSION_DENIED` |
+| 15 | `/classInvites` | `outsider_teacher` (`role: lehrer`, NOT in `memberUids`) | Cross-Class Invite Scraping | `list` with `where('classId', '==', 'c1')` | `PERMISSION_DENIED` |
+| 16 | `/classes/c1` | `co_teacher` (`role: lehrer` in `memberUids`) | Owner Hijacking | `update` changing immutable `teacherUid` to own UID | `PERMISSION_DENIED` |

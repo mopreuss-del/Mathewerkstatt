@@ -1,3 +1,4 @@
+import {useEffect} from 'react';
 import {
   Home,
   Box,
@@ -58,19 +59,28 @@ export function TopicSidebar({
   const isSpecialView =
     isDashboard || isExplorerView || isClassesView || isTeacherView || isAdminView;
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [isOpen, onClose]);
+
   return (
     <>
       {isOpen && (
         <div
           onClick={onClose}
           aria-hidden="true"
-          className="fixed inset-0 glass-backdrop z-30 lg:hidden"
+          className="fixed inset-0 glass-backdrop z-40 lg:hidden"
         />
       )}
 
       <aside
         aria-label="Mathematikthemen"
-        className={`fixed lg:sticky top-0 lg:top-[92px] left-0 bottom-0 lg:bottom-auto z-40 lg:z-10 w-[280px] lg:w-full glass-sidebar-surface max-lg:rounded-r-2xl lg:rounded-[22px] p-4 lg:p-3.5 flex flex-col lg:max-h-[calc(100vh-114px)] transition-transform duration-200 ease-out ${
+        className={`fixed lg:sticky top-0 lg:top-[92px] left-0 bottom-0 lg:bottom-auto z-50 lg:z-10 w-[280px] max-w-[85vw] lg:w-full lg:max-w-none glass-sidebar-surface max-lg:rounded-r-2xl lg:rounded-[22px] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] lg:p-3.5 flex flex-col lg:max-h-[calc(100vh-114px)] transition-transform duration-200 ease-out ${
           isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
@@ -82,7 +92,7 @@ export function TopicSidebar({
             type="button"
             onClick={onClose}
             aria-label="Themenmenü schließen"
-            className="lg:hidden w-8 h-8 rounded-lg grid place-items-center text-ink-muted hover:bg-surface-muted"
+            className="lg:hidden w-9 h-9 rounded-xl grid place-items-center text-ink-muted hover:bg-surface-muted cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -94,7 +104,7 @@ export function TopicSidebar({
             onGoHome();
             onClose();
           }}
-          className={`w-full rounded-xl px-3 py-2 flex items-center gap-2.5 text-sm font-semibold transition-all duration-150 whitespace-nowrap cursor-pointer ${
+          className={`w-full rounded-xl px-3 py-2.5 lg:py-2 flex items-center gap-2.5 text-sm font-semibold transition-all duration-150 whitespace-nowrap cursor-pointer ${
             isDashboard
               ? 'glass-nav-accent text-accent'
               : 'text-ink-muted hover:bg-white/65 hover:text-ink'
@@ -111,7 +121,7 @@ export function TopicSidebar({
               onOpenExplorer();
               onClose();
             }}
-            className={`mt-1 w-full rounded-xl px-3 py-2 flex items-center gap-2.5 text-sm font-semibold transition-all duration-150 whitespace-nowrap cursor-pointer ${
+            className={`mt-1 w-full rounded-xl px-3 py-2.5 lg:py-2 flex items-center gap-2.5 text-sm font-semibold transition-all duration-150 whitespace-nowrap cursor-pointer ${
               isExplorerView
                 ? 'glass-nav-indigo text-indigo-math'
                 : 'text-ink-muted hover:bg-white/65 hover:text-ink'
@@ -129,7 +139,7 @@ export function TopicSidebar({
               onOpenClasses();
               onClose();
             }}
-            className={`mt-1 w-full rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-sm font-semibold transition-all duration-150 whitespace-nowrap cursor-pointer ${
+            className={`mt-1 w-full rounded-xl px-3 py-2.5 lg:py-2 flex items-center justify-between gap-2 text-sm font-semibold transition-all duration-150 whitespace-nowrap cursor-pointer ${
               isClassesView
                 ? 'glass-nav-accent text-accent'
                 : 'text-ink-muted hover:bg-white/65 hover:text-ink'
@@ -156,7 +166,7 @@ export function TopicSidebar({
                 onOpenTeacher();
                 onClose();
               }}
-              className={`mt-1 w-full rounded-xl px-3 py-2 flex items-center gap-2.5 text-sm font-semibold transition-all duration-150 whitespace-nowrap cursor-pointer ${
+              className={`mt-1 w-full rounded-xl px-3 py-2.5 lg:py-2 flex items-center gap-2.5 text-sm font-semibold transition-all duration-150 whitespace-nowrap cursor-pointer ${
                 isTeacherView
                   ? 'glass-nav-indigo text-indigo-math'
                   : 'text-ink-muted hover:bg-white/65 hover:text-ink'
@@ -174,7 +184,7 @@ export function TopicSidebar({
               onOpenAdmin();
               onClose();
             }}
-            className={`mt-1 w-full rounded-xl px-3 py-2 flex items-center gap-2.5 text-sm font-semibold transition-all duration-150 whitespace-nowrap cursor-pointer ${
+            className={`mt-1 w-full rounded-xl px-3 py-2.5 lg:py-2 flex items-center gap-2.5 text-sm font-semibold transition-all duration-150 whitespace-nowrap cursor-pointer ${
               isAdminView
                 ? 'glass-nav-accent text-accent'
                 : 'text-ink-muted hover:bg-white/65 hover:text-ink'
@@ -213,7 +223,7 @@ export function TopicSidebar({
                 open={shouldOpen}
                 className="group rounded-lg"
               >
-                <summary className="list-none cursor-pointer flex items-center justify-between px-3 py-1.5 rounded-lg text-[13px] font-semibold text-ink/85 hover:bg-white/60 group-open:bg-white/55 transition-colors select-none">
+                <summary className="list-none cursor-pointer flex items-center justify-between px-3 py-2 lg:py-1.5 rounded-lg text-[13px] font-semibold text-ink/85 hover:bg-white/60 group-open:bg-white/55 transition-colors select-none">
                   <span className="truncate pr-2">{group.name}</span>
                   <span className="flex items-center gap-1 text-[11px] font-mono tabular-nums text-ink-subtle shrink-0">
                     {group.items.length}
@@ -236,7 +246,7 @@ export function TopicSidebar({
                           onSelectTopic(group.name, item);
                           onClose();
                         }}
-                        className={`w-full text-left rounded-lg px-2.5 py-1.5 text-xs leading-snug flex items-center justify-between gap-2 transition-all duration-150 cursor-pointer ${
+                        className={`w-full text-left rounded-lg px-2.5 py-2 lg:py-1.5 text-xs leading-snug flex items-center justify-between gap-2 transition-all duration-150 cursor-pointer ${
                           isSelected
                             ? 'glass-nav-accent text-accent font-semibold'
                             : 'text-ink-muted hover:bg-white/75 hover:text-ink'
@@ -265,7 +275,7 @@ export function TopicSidebar({
               onOpenAuth();
               onClose();
             }}
-            className="w-full px-3 py-2 rounded-xl text-xs font-medium text-ink-muted hover:text-ink hover:bg-white/65 transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer"
+            className="w-full px-3 py-2.5 lg:py-2 rounded-xl text-xs font-medium text-ink-muted hover:text-ink hover:bg-white/65 transition-colors flex items-center gap-2 whitespace-nowrap cursor-pointer"
           >
             <UserCog className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span className="truncate">

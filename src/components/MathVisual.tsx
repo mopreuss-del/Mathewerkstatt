@@ -27,10 +27,10 @@ function FractionBar({
   const cellW = width / safeDen;
 
   return (
-    <div className="flex items-center gap-3">
+    <div className="w-full max-w-[260px] flex items-center justify-center gap-2.5 sm:gap-3">
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="w-44 sm:w-52 h-7 shrink-0"
+        className="w-full max-w-[11rem] sm:max-w-[13rem] h-auto shrink"
         role="img"
         aria-label={`Bruchstreifen ${safeNum} von ${safeDen}`}
       >
@@ -79,8 +79,8 @@ export function MathVisual({
   }
 
   const boxClass = large
-    ? 'bg-canvas border border-border rounded-2xl p-4 inline-flex flex-col items-center justify-center'
-    : 'bg-canvas border border-border rounded-xl p-3 inline-flex flex-col items-center justify-center';
+    ? 'bg-canvas border border-border rounded-2xl p-3 sm:p-4 w-full sm:w-auto max-w-full flex sm:inline-flex flex-col items-center justify-center overflow-hidden'
+    : 'bg-canvas border border-border rounded-xl p-2.5 sm:p-3 w-full sm:w-auto max-w-full flex sm:inline-flex flex-col items-center justify-center overflow-hidden';
 
   if (spec.kind === 'fraction') {
     return (
@@ -210,7 +210,7 @@ export function MathVisual({
       <div className={`${boxClass} gap-1.5`}>
         <svg
           viewBox="0 0 258 76"
-          className={large ? 'w-72 h-22' : 'w-64 h-20'}
+          className={large ? 'w-full max-w-[18rem] h-auto' : 'w-full max-w-[16rem] h-auto'}
           role="img"
           aria-label="Bruchvergleich am Streifen"
         >
@@ -251,7 +251,7 @@ export function MathVisual({
       <div className={`${boxClass} gap-1.5`}>
         <svg
           viewBox={`0 0 ${width} 72`}
-          className={large ? 'w-80 h-20' : 'w-72 h-18'}
+          className={large ? 'w-full max-w-[20rem] h-auto' : 'w-full max-w-[18rem] h-auto'}
           role="img"
           aria-label={spec.caption ?? 'Zahlenstrahl'}
         >
@@ -394,7 +394,7 @@ export function MathVisual({
       <div className={`${boxClass} gap-1.5`}>
         <svg
           viewBox="0 0 280 96"
-          className={large ? 'w-80 h-26' : 'w-68 h-24'}
+          className={large ? 'w-full max-w-[20rem] h-auto' : 'w-full max-w-[17rem] h-auto'}
           role="img"
           aria-label="Gleichungswaage im Gleichgewicht"
         >
@@ -448,7 +448,7 @@ export function MathVisual({
       <div className={boxClass}>
         <svg
           viewBox="0 0 230 116"
-          className={large ? 'w-64 h-32' : 'w-54 h-28'}
+          className={large ? 'w-full max-w-[16rem] h-auto' : 'w-full max-w-[13.5rem] h-auto'}
           role="img"
           aria-label={`Winkel ${spec.label}`}
         >
@@ -540,7 +540,7 @@ export function MathVisual({
       <div className={boxClass}>
         <svg
           viewBox="0 0 240 132"
-          className={large ? 'w-68 h-36' : 'w-56 h-30'}
+          className={large ? 'w-full max-w-[17rem] h-auto' : 'w-full max-w-[14rem] h-auto'}
           role="img"
           aria-label="Zusammengesetzte L-Fläche"
         >
@@ -596,7 +596,7 @@ export function MathVisual({
   if (spec.kind === 'rectangle') {
     return (
       <div className={boxClass}>
-        <svg viewBox="0 0 220 120" className={large ? 'w-64 h-36' : 'w-48 h-28'} role="img" aria-label="Rechteck Skizze">
+        <svg viewBox="0 0 220 120" className={large ? 'w-full max-w-[16rem] h-auto' : 'w-full max-w-[12rem] h-auto'} role="img" aria-label="Rechteck Skizze">
           <rect x="34" y="22" width="136" height="68" fill="#EEF2FF" stroke="#4338CA" strokeWidth="2" rx="3" />
           <path d="M 34 78 L 46 78 L 46 90" fill="none" stroke="#4338CA" strokeWidth="1.5" />
           <text x="102" y="108" textAnchor="middle" fill="#1E293B" fontSize="12" fontFamily="IBM Plex Mono, monospace" fontWeight="600">
@@ -613,7 +613,7 @@ export function MathVisual({
   if (spec.kind === 'triangle') {
     return (
       <div className={boxClass}>
-        <svg viewBox="0 0 220 128" className={large ? 'w-64 h-36' : 'w-48 h-28'} role="img" aria-label="Dreieck Skizze">
+        <svg viewBox="0 0 220 128" className={large ? 'w-full max-w-[16rem] h-auto' : 'w-full max-w-[12rem] h-auto'} role="img" aria-label="Dreieck Skizze">
           <polygon points="28,96 192,96 122,22" fill="#ECFDF3" stroke="#15803D" strokeWidth="2" strokeLinejoin="round" />
           <line x1="122" y1="22" x2="122" y2="96" stroke="#D96B38" strokeWidth="1.75" strokeDasharray="4 3" />
           <path d="M 122 86 L 132 86 L 132 96" fill="none" stroke="#D96B38" strokeWidth="1.5" />
@@ -631,7 +631,7 @@ export function MathVisual({
   if (spec.kind === 'rightTriangle') {
     return (
       <div className={boxClass}>
-        <svg viewBox="0 0 220 128" className={large ? 'w-64 h-36' : 'w-48 h-28'} role="img" aria-label="Rechtwinkliges Dreieck">
+        <svg viewBox="0 0 220 128" className={large ? 'w-full max-w-[16rem] h-auto' : 'w-full max-w-[12rem] h-auto'} role="img" aria-label="Rechtwinkliges Dreieck">
           <polygon points="44,96 176,96 44,24" fill="#EEF2FF" stroke="#4338CA" strokeWidth="2" strokeLinejoin="round" />
           <path d="M 44 82 L 58 82 L 58 96" fill="none" stroke="#4338CA" strokeWidth="1.5" />
           <circle cx="51" cy="89" r="1.8" fill="#4338CA" />
@@ -652,7 +652,7 @@ export function MathVisual({
   if (spec.kind === 'parallelogram') {
     return (
       <div className={boxClass}>
-        <svg viewBox="0 0 220 124" className={large ? 'w-64 h-36' : 'w-48 h-28'} role="img" aria-label="Parallelogramm Skizze">
+        <svg viewBox="0 0 220 124" className={large ? 'w-full max-w-[16rem] h-auto' : 'w-full max-w-[12rem] h-auto'} role="img" aria-label="Parallelogramm Skizze">
           <polygon points="32,94 162,94 188,26 58,26" fill="#ECFDF3" stroke="#15803D" strokeWidth="2" strokeLinejoin="round" />
           <line x1="68" y1="26" x2="68" y2="94" stroke="#D96B38" strokeWidth="1.75" strokeDasharray="4 3" />
           <text x="97" y="112" textAnchor="middle" fill="#1E293B" fontSize="12" fontFamily="IBM Plex Mono, monospace" fontWeight="600">
@@ -669,7 +669,7 @@ export function MathVisual({
   if (spec.kind === 'trapezoid') {
     return (
       <div className={boxClass}>
-        <svg viewBox="0 0 220 128" className={large ? 'w-64 h-36' : 'w-48 h-28'} role="img" aria-label="Trapez Skizze">
+        <svg viewBox="0 0 220 128" className={large ? 'w-full max-w-[16rem] h-auto' : 'w-full max-w-[12rem] h-auto'} role="img" aria-label="Trapez Skizze">
           <polygon points="28,96 192,96 154,28 66,28" fill="#ECFDF3" stroke="#15803D" strokeWidth="2" strokeLinejoin="round" />
           <line x1="88" y1="28" x2="88" y2="96" stroke="#D96B38" strokeWidth="1.75" strokeDasharray="4 3" />
           <text x="110" y="19" textAnchor="middle" fill="#1E293B" fontSize="12" fontFamily="IBM Plex Mono, monospace" fontWeight="600">
@@ -689,7 +689,7 @@ export function MathVisual({
   if (spec.kind === 'rhombus') {
     return (
       <div className={boxClass}>
-        <svg viewBox="0 0 220 128" className={large ? 'w-64 h-36' : 'w-48 h-28'} role="img" aria-label="Raute Skizze">
+        <svg viewBox="0 0 220 128" className={large ? 'w-full max-w-[16rem] h-auto' : 'w-full max-w-[12rem] h-auto'} role="img" aria-label="Raute Skizze">
           <polygon points="110,16 184,64 110,112 36,64" fill="#EEF2FF" stroke="#4338CA" strokeWidth="2" strokeLinejoin="round" />
           <line x1="36" y1="64" x2="184" y2="64" stroke="#D96B38" strokeWidth="1.5" strokeDasharray="4 3" />
           <line x1="110" y1="16" x2="110" y2="112" stroke="#D96B38" strokeWidth="1.5" strokeDasharray="4 3" />
@@ -707,7 +707,7 @@ export function MathVisual({
   if (spec.kind === 'circle') {
     return (
       <div className={boxClass}>
-        <svg viewBox="0 0 200 120" className={large ? 'w-56 h-34' : 'w-44 h-28'} role="img" aria-label="Kreis Skizze">
+        <svg viewBox="0 0 200 120" className={large ? 'w-full max-w-[14rem] h-auto' : 'w-full max-w-[11rem] h-auto'} role="img" aria-label="Kreis Skizze">
           {spec.mode === 'full' ? (
             <>
               <circle cx="100" cy="60" r="44" fill="#EEF2FF" stroke="#4338CA" strokeWidth="2" />
@@ -740,7 +740,7 @@ export function MathVisual({
 
   return (
     <div className={boxClass}>
-      <svg viewBox="0 0 200 128" className={large ? 'w-56 h-36' : 'w-44 h-28'} role="img" aria-label={`Koordinatensystem mit ${spec.label}`}>
+      <svg viewBox="0 0 200 128" className={large ? 'w-full max-w-[14rem] h-auto' : 'w-full max-w-[11rem] h-auto'} role="img" aria-label={`Koordinatensystem mit ${spec.label}`}>
         <line x1="20" y1="64" x2="182" y2="64" stroke="#94A3B8" strokeWidth="1.5" />
         <line x1="100" y1="12" x2="100" y2="116" stroke="#94A3B8" strokeWidth="1.5" />
         <text x="148" y="28" fill="#94A3B8" fontSize="10" fontFamily="IBM Plex Mono, monospace">I</text>

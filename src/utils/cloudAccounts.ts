@@ -1373,15 +1373,34 @@ export async function cloudListAllStudents(): Promise<
   CloudAuthResult<{students: AdminUserDetail[]}>
 > {
   try {
-    const q = query(
+    const studentQ = query(
       collection(db, 'users'),
       where('role', '==', 'schueler'),
       limit(300),
     );
-    const snap = await getDocs(q);
-    const students = snap.docs
-      .map((d) => docToAdminDetail(d.data() as FirestoreUserDoc))
-      .sort((a, b) => a.displayName.localeCompare(b.displayName, 'de'));
+    const teacherQ = query(
+      collection(db, 'users'),
+      where('role', '==', 'lehrer'),
+      limit(100),
+    );
+    const [studentSnap, teacherSnap] = await Promise.all([
+      getDocs(studentQ),
+      getDocs(teacherQ).catch(() => null),
+    ]);
+    const byId = new Map<string, AdminUserDetail>();
+    for (const d of studentSnap.docs) {
+      const detail = docToAdminDetail(d.data() as FirestoreUserDoc);
+      byId.set(detail.id, detail);
+    }
+    if (teacherSnap) {
+      for (const d of teacherSnap.docs) {
+        const detail = docToAdminDetail(d.data() as FirestoreUserDoc);
+        byId.set(detail.id, detail);
+      }
+    }
+    const students = Array.from(byId.values()).sort((a, b) =>
+      a.displayName.localeCompare(b.displayName, 'de'),
+    );
     return {ok: true, students};
   } catch (error) {
     return mapFirebaseAuthError(error);

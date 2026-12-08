@@ -91,12 +91,12 @@ export function TeamQuizView({category, item}: TeamQuizViewProps) {
 
   if (stage === 'setup') {
     return (
-      <section className="atelier-card rounded-[22px] p-6 space-y-5">
+      <section className="atelier-card rounded-[22px] p-4 sm:p-6 space-y-5">
         <div className="flex items-start gap-3">
           <span className="w-10 h-10 rounded-xl bg-accent-soft text-accent grid place-items-center shrink-0">
             <Users className="w-5 h-5" aria-hidden="true" />
           </span>
-          <div>
+          <div className="min-w-0">
             <span className="text-[11px] font-semibold tracking-wider text-accent uppercase block mb-0.5">
               Unterricht & Beamer
             </span>
@@ -110,7 +110,7 @@ export function TeamQuizView({category, item}: TeamQuizViewProps) {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div className="bg-canvas/75 border border-border rounded-xl p-3.5 space-y-2.5">
+          <div className="min-w-0 bg-canvas/75 border border-border rounded-xl p-3.5 space-y-2.5">
             <span className="text-xs font-semibold text-ink block">Anzahl Teams</span>
             <GlassSegmentedControl
               ariaLabel="Anzahl der Teams"
@@ -126,7 +126,7 @@ export function TeamQuizView({category, item}: TeamQuizViewProps) {
             />
           </div>
 
-          <div className="bg-canvas/75 border border-border rounded-xl p-3.5 space-y-2.5">
+          <div className="min-w-0 bg-canvas/75 border border-border rounded-xl p-3.5 space-y-2.5">
             <span className="text-xs font-semibold text-ink block">Runden je Team</span>
             <GlassSegmentedControl
               ariaLabel="Runden je Team"
@@ -142,7 +142,7 @@ export function TeamQuizView({category, item}: TeamQuizViewProps) {
             />
           </div>
 
-          <div className="bg-canvas/75 border border-border rounded-xl p-3.5 space-y-2.5">
+          <div className="min-w-0 bg-canvas/75 border border-border rounded-xl p-3.5 space-y-2.5">
             <span className="text-xs font-semibold text-ink block">Aufgaben-Mix</span>
             <GlassSegmentedControl
               ariaLabel="Aufgaben-Mix"
@@ -189,7 +189,7 @@ export function TeamQuizView({category, item}: TeamQuizViewProps) {
           <button
             type="button"
             onClick={handleStartQuiz}
-            className="h-11 px-5 rounded-xl bg-ink text-white hover:bg-ink/90 text-xs font-semibold inline-flex items-center gap-2 transition-colors"
+            className="h-11 w-full sm:w-auto justify-center px-5 rounded-xl bg-ink text-white hover:bg-ink/90 text-xs font-semibold inline-flex items-center gap-2 transition-colors"
           >
             <Play className="w-4 h-4" aria-hidden="true" />
             <span>Teamquiz starten</span>
@@ -229,7 +229,15 @@ export function TeamQuizView({category, item}: TeamQuizViewProps) {
     return (
       <section className="space-y-4">
         {/* Live Scoreboard */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div
+          className={`grid gap-2.5 ${
+            teams.length === 2
+              ? 'grid-cols-2'
+              : teams.length === 3
+                ? 'grid-cols-1 min-[420px]:grid-cols-3'
+                : 'grid-cols-2 sm:grid-cols-4'
+          }`}
+        >
           {teams.map((team, idx) => {
             const isTurn = idx === activeTeamIdx;
             return (
@@ -258,7 +266,7 @@ export function TeamQuizView({category, item}: TeamQuizViewProps) {
         </div>
 
         {/* Classroom Question Stage */}
-        <article className="atelier-card rounded-[22px] p-6 sm:p-7 space-y-5">
+        <article className="atelier-card rounded-[22px] p-4 sm:p-7 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border/70">
             <div className="flex items-center gap-2 text-xs">
               <span className={`px-2.5 py-1 rounded-lg border font-semibold ${activeTeam.colorClass}`}>
@@ -280,14 +288,14 @@ export function TeamQuizView({category, item}: TeamQuizViewProps) {
 
           <div>
             {current.question.story && (
-              <p className="text-base text-ink leading-relaxed mb-3 max-w-2xl">
+              <p className="text-sm sm:text-base text-ink leading-relaxed mb-3 max-w-2xl">
                 {current.question.story}
               </p>
             )}
-            <span className="inline-block font-mono text-2xl sm:text-3xl font-semibold text-indigo-math bg-indigo-soft rounded-xl px-4 py-3 leading-snug mb-3">
+            <span className="inline-block max-w-full break-words font-mono text-xl sm:text-3xl font-semibold text-indigo-math bg-indigo-soft rounded-xl px-3.5 sm:px-4 py-2.5 sm:py-3 leading-snug mb-3">
               {current.question.expression}
             </span>
-            <p className="text-base text-ink-muted">{current.question.prompt}</p>
+            <p className="text-sm sm:text-base text-ink-muted">{current.question.prompt}</p>
           </div>
 
           <div

@@ -121,7 +121,7 @@ export function ExamModeView({
 
   if (stage === 'setup') {
     return (
-      <section className="atelier-card rounded-[22px] p-6 space-y-5">
+      <section className="atelier-card rounded-[22px] p-4 sm:p-6 space-y-5">
         <div>
           <span className="text-[11px] font-semibold tracking-wider text-indigo-math uppercase block mb-1">
             Prüfungsmodus · {item}
@@ -135,8 +135,8 @@ export function ExamModeView({
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="bg-canvas/75 border border-border rounded-xl p-4 space-y-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+          <div className="min-w-0 bg-canvas/75 border border-border rounded-xl p-3.5 sm:p-4 space-y-2.5">
             <span className="text-xs font-semibold text-ink block">Anzahl der Aufgaben</span>
             <GlassSegmentedControl
               ariaLabel="Anzahl der Prüfungsaufgaben"
@@ -151,7 +151,7 @@ export function ExamModeView({
             />
           </div>
 
-          <div className="bg-canvas/75 border border-border rounded-xl p-4 space-y-2.5">
+          <div className="min-w-0 bg-canvas/75 border border-border rounded-xl p-3.5 sm:p-4 space-y-2.5">
             <span className="text-xs font-semibold text-ink block">Zeitlimit</span>
             <GlassSegmentedControl
               ariaLabel="Zeitlimit der Prüfung"
@@ -173,7 +173,7 @@ export function ExamModeView({
           <button
             type="button"
             onClick={handleStartExam}
-            className="h-10 px-5 rounded-xl bg-ink text-white hover:bg-ink/90 text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+            className="h-11 sm:h-10 w-full sm:w-auto justify-center px-5 rounded-xl bg-ink text-white hover:bg-ink/90 text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap"
           >
             <Play className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Prüfung starten</span>
@@ -239,12 +239,12 @@ export function ExamModeView({
         </div>
 
         {/* Active Exam Question */}
-        <article className="atelier-card rounded-[22px] p-5 sm:p-6 space-y-5">
-          <div className="flex items-center justify-between text-xs text-ink-subtle">
+        <article className="atelier-card rounded-[22px] p-4 sm:p-6 space-y-5">
+          <div className="flex items-center justify-between gap-2 text-xs text-ink-subtle">
             <span className="font-semibold uppercase tracking-wider">
               Prüfungsaufgabe {activeIdx + 1} von {examQuestions.length}
             </span>
-            <span className="font-mono tabular-nums">
+            <span className="font-mono tabular-nums shrink-0">
               {chosen !== null ? 'Beantwortet' : 'Noch offen'}
             </span>
           </div>
@@ -255,7 +255,7 @@ export function ExamModeView({
             {q.story && (
               <p className="text-sm text-ink leading-relaxed mb-3 max-w-2xl">{q.story}</p>
             )}
-            <span className="inline-block font-mono text-xl font-semibold text-indigo-math bg-indigo-soft rounded-xl px-4 py-2.5 leading-snug mb-2">
+            <span className="inline-block max-w-full break-words font-mono text-lg sm:text-xl font-semibold text-indigo-math bg-indigo-soft rounded-xl px-3.5 sm:px-4 py-2.5 leading-snug mb-2">
               {q.expression}
             </span>
             <p className="text-sm text-ink-muted">{q.prompt}</p>

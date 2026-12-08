@@ -376,13 +376,13 @@ export function ClassTestRunner({
         </div>
 
         {/* Grade Summary Card */}
-        <section className="atelier-card rounded-[22px] p-6 space-y-5">
+        <section className="atelier-card rounded-[22px] p-4 sm:p-6 space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
+            <div className="min-w-0">
               <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase block mb-1">
                 {test.className} · Auswertung
               </span>
-              <h1 className="font-display font-extrabold text-2xl text-ink">{test.title}</h1>
+              <h1 className="font-display font-extrabold text-xl sm:text-2xl text-ink break-words">{test.title}</h1>
               <p className="text-xs text-ink-muted mt-1">
                 Lehrkraft: {test.teacherName} · Bearbeitungszeit:{' '}
                 <span className="font-mono tabular-nums">
@@ -406,22 +406,22 @@ export function ClassTestRunner({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
-            <div className="rounded-xl bg-canvas border border-border p-3 text-center">
-              <span className="text-[11px] text-ink-subtle block">Richtig gelöst</span>
-              <strong className="font-display text-lg font-extrabold text-ink tabular-nums">
+          <div className="grid grid-cols-3 gap-2 sm:gap-3">
+            <div className="rounded-xl bg-canvas border border-border p-2.5 sm:p-3 text-center min-w-0">
+              <span className="text-[10px] sm:text-[11px] text-ink-subtle block truncate">Richtig gelöst</span>
+              <strong className="font-display text-base sm:text-lg font-extrabold text-ink tabular-nums">
                 {submission.correctCount} / {submission.totalCount}
               </strong>
             </div>
-            <div className="rounded-xl bg-canvas border border-border p-3 text-center">
-              <span className="text-[11px] text-ink-subtle block">Ergebnis</span>
-              <strong className="font-display text-lg font-extrabold text-ink tabular-nums">
+            <div className="rounded-xl bg-canvas border border-border p-2.5 sm:p-3 text-center min-w-0">
+              <span className="text-[10px] sm:text-[11px] text-ink-subtle block truncate">Ergebnis</span>
+              <strong className="font-display text-base sm:text-lg font-extrabold text-ink tabular-nums">
                 {submission.scorePercent}%
               </strong>
             </div>
-            <div className="rounded-xl bg-canvas border border-border p-3 text-center">
-              <span className="text-[11px] text-ink-subtle block">Dauer</span>
-              <strong className="font-display text-lg font-extrabold text-ink tabular-nums">
+            <div className="rounded-xl bg-canvas border border-border p-2.5 sm:p-3 text-center min-w-0">
+              <span className="text-[10px] sm:text-[11px] text-ink-subtle block truncate">Dauer</span>
+              <strong className="font-display text-base sm:text-lg font-extrabold text-ink tabular-nums">
                 {formatClock(submission.durationSeconds)}
               </strong>
             </div>
@@ -465,7 +465,7 @@ export function ClassTestRunner({
                       </p>
                     )}
                     {rq.question.expression && (
-                      <div className="font-mono font-bold text-base sm:text-lg text-ink mt-1.5">
+                      <div className="font-mono font-bold text-base sm:text-lg text-ink mt-1.5 max-w-full break-words">
                         {rq.question.expression}
                       </div>
                     )}
@@ -556,7 +556,7 @@ export function ClassTestRunner({
           <button
             type="button"
             onClick={onBack}
-            className="h-10 px-5 rounded-xl bg-ink text-white hover:bg-ink/90 text-xs font-semibold"
+            className="w-full sm:w-auto h-10 px-5 rounded-xl bg-ink text-white hover:bg-ink/90 text-xs font-semibold inline-flex items-center justify-center"
           >
             Zurück zu Meine Klassen
           </button>
@@ -574,7 +574,7 @@ export function ClassTestRunner({
     <div className="space-y-5">
       {/* Top test bar */}
       <div className="glass-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
+        <div className="min-w-0 w-full sm:w-auto sm:flex-1">
           <button
             type="button"
             onClick={() => {
@@ -595,8 +595,8 @@ export function ClassTestRunner({
           </p>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
-          <div className="text-right">
+        <div className="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/60">
+          <div className="text-left sm:text-right">
             <span className="block text-[10px] uppercase tracking-wider text-ink-subtle font-semibold">
               Beantwortet
             </span>
@@ -690,24 +690,24 @@ export function ClassTestRunner({
 
       {/* Question Card */}
       {current && (
-        <section className="atelier-card rounded-[22px] p-6 space-y-5">
-          <div className="flex items-center justify-between gap-2 text-xs text-ink-subtle">
-            <span className="font-semibold uppercase tracking-wider">
+        <section className="atelier-card rounded-[22px] p-4 sm:p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-ink-subtle">
+            <span className="font-semibold uppercase tracking-wider shrink-0">
               Aufgabe {currentIdx + 1} von {total}
             </span>
-            <span className="truncate">
+            <span className="truncate min-w-0">
               {current.category} · {current.item}
             </span>
           </div>
 
           <div className="space-y-3">
             {current.question.story && (
-              <p className="text-sm sm:text-base text-ink leading-relaxed bg-canvas border border-border rounded-xl px-4 py-3">
+              <p className="text-sm sm:text-base text-ink leading-relaxed bg-canvas border border-border rounded-xl px-3.5 sm:px-4 py-3">
                 {current.question.story}
               </p>
             )}
             {current.question.expression && (
-              <div className="font-mono font-bold text-2xl sm:text-3xl text-ink tracking-tight">
+              <div className="font-mono font-bold text-xl sm:text-3xl text-ink tracking-tight max-w-full break-words">
                 {current.question.expression}
               </div>
             )}
@@ -774,7 +774,7 @@ export function ClassTestRunner({
               <span>Zurück</span>
             </button>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               {currentIdx < total - 1 ? (
                 <button
                   type="button"
@@ -785,7 +785,7 @@ export function ClassTestRunner({
                   <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               ) : confirmEarlySubmit ? (
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2">
                   <button
                     type="button"
                     disabled={submitting}

@@ -351,6 +351,7 @@ export function CreatedCredentialsBanner({
 }
 
 interface CreateClassWizardProps {
+  currentUserId?: string;
   allStudents: AdminUserDetail[];
   loadingStudents: boolean;
   studentsError: string | null;
@@ -366,6 +367,7 @@ interface CreateClassWizardProps {
 }
 
 export function CreateClassWizard({
+  currentUserId,
   allStudents,
   loadingStudents,
   studentsError,
@@ -392,15 +394,21 @@ export function CreateClassWizard({
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
+  const selectableAccounts = useMemo(
+    () =>
+      currentUserId ? allStudents.filter((s) => s.id !== currentUserId) : allStudents,
+    [allStudents, currentUserId],
+  );
+
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLocaleLowerCase('de').replace(/^@+/, '');
-    if (!q) return allStudents;
-    return allStudents.filter(
+    if (!q) return selectableAccounts;
+    return selectableAccounts.filter(
       (s) =>
         s.displayName.toLocaleLowerCase('de').includes(q) ||
         s.username.toLocaleLowerCase('de').includes(q),
     );
-  }, [allStudents, search]);
+  }, [selectableAccounts, search]);
 
   const toggleStudent = (uid: string) => {
     setSelectedIds((prev) =>
@@ -515,7 +523,8 @@ export function CreateClassWizard({
         <div>
           <h3 className="font-display font-bold text-sm text-ink">Neue Klasse anlegen</h3>
           <p className="text-[11px] text-ink-muted">
-            Du kannst direkt beim Erstellen bestehende Schüler einladen oder neue Konten anlegen.
+            Du kannst direkt beim Erstellen bestehende Schüler &amp; Lehrkräfte einladen oder neue
+            Schülerkonten anlegen.
           </p>
         </div>
         <button
@@ -578,7 +587,7 @@ export function CreateClassWizard({
             options={[
               {
                 value: 'invite',
-                label: 'Schüler einladen',
+                label: 'Bestehende einladen',
                 icon: <Users className="w-3.5 h-3.5" aria-hidden="true" />,
                 badge: selectedIds.length || undefined,
               },
@@ -600,7 +609,7 @@ export function CreateClassWizard({
         {setupMode === 'invite' ? (
           <div className="atelier-card rounded-xl p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <label className="relative flex-1 min-w-[180px]">
+              <label className="relative flex-1 min-w-0 w-full sm:w-auto sm:min-w-[180px]">
                 <Search
                   className="w-3.5 h-3.5 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                   aria-hidden="true"
@@ -609,7 +618,7 @@ export function CreateClassWizard({
                   type="search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Schüler suchen (Name oder @Benutzername) …"
+                  placeholder="Schüler oder Lehrkraft suchen (Name / @Benutzername) …"
                   className="w-full h-9 rounded-lg glass-well pl-8 pr-3 text-xs text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
                 />
               </label>
@@ -651,14 +660,14 @@ export function CreateClassWizard({
               <p className="text-xs text-coral-err bg-coral-soft border border-red-200 rounded-lg px-3 py-2">
                 {studentsError}
               </p>
-            ) : loadingStudents && allStudents.length === 0 ? (
+            ) : loadingStudents && selectableAccounts.length === 0 ? (
               <p className="text-xs text-ink-subtle py-4 text-center">
-                Schülerliste wird geladen …
+                Kontenliste wird geladen …
               </p>
-            ) : allStudents.length === 0 ? (
+            ) : selectableAccounts.length === 0 ? (
               <div className="py-4 text-center space-y-1">
                 <p className="text-xs font-medium text-ink-muted">
-                  Es gibt noch keine registrierten Schülerkonten.
+                  Es gibt noch keine weiteren registrierten Konten.
                 </p>
                 <button
                   type="button"
@@ -670,7 +679,7 @@ export function CreateClassWizard({
               </div>
             ) : filteredStudents.length === 0 ? (
               <p className="text-xs text-ink-subtle py-4 text-center">
-                Kein Schülerkonto passt zu „{search}“.
+                Kein Konto passt zu „{search}“.
               </p>
             ) : (
               <div className="max-h-52 overflow-y-auto editorial-scroll divide-y divide-border/70 border border-border/80 rounded-lg bg-canvas/50">
@@ -690,9 +699,16 @@ export function CreateClassWizard({
                           onChange={() => toggleStudent(student.id)}
                           className="w-4 h-4 rounded border-border accent-accent shrink-0"
                         />
-                        <span className="min-w-0 truncate">
-                          <strong className="font-semibold text-ink">{student.displayName}</strong>
-                          <span className="font-mono text-[11px] text-ink-subtle ml-1.5">
+                        <span className="min-w-0 truncate flex items-center gap-1.5">
+                          <strong className="font-semibold text-ink truncate">
+                            {student.displayName}
+                          </strong>
+                          {student.role === 'lehrer' && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-indigo-soft text-indigo-math border border-indigo-math/25 text-[10px] font-semibold shrink-0">
+                              Lehrer
+                            </span>
+                          )}
+                          <span className="font-mono text-[11px] text-ink-subtle truncate">
                             @{student.username}
                           </span>
                         </span>
@@ -873,8 +889,8 @@ export function CreateClassWizard({
 
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
         <span className="text-[11px] text-ink-subtle">
-          Neue Konten erhalten immer die Rolle „Schüler“. Die Zugangsdaten kannst du danach kopieren
-          oder als CSV speichern.
+          Eingeladene Lehrkräfte erhalten automatisch volle Verwaltungsrechte in der Klasse. Neue
+          Konten erhalten immer die Rolle „Schüler“.
         </span>
         <button
           type="submit"
@@ -884,7 +900,7 @@ export function CreateClassWizard({
           {busy
             ? 'Erstellt Klasse & Konten …'
             : totalAdded > 0 || draftDisplayName.trim() || draftUsername.trim()
-              ? 'Klasse erstellen & Schüler hinzufügen'
+              ? 'Klasse erstellen & hinzufügen'
               : 'Klasse erstellen'}
         </button>
       </div>
@@ -893,6 +909,7 @@ export function CreateClassWizard({
 }
 
 interface ClassStudentInvitePanelProps {
+  currentUserId?: string;
   classroom: Classroom;
   classInvites: ClassInvite[];
   allStudents: AdminUserDetail[];
@@ -901,6 +918,7 @@ interface ClassStudentInvitePanelProps {
   onReloadStudents: () => void;
   busyStudentIds: Record<string, boolean>;
   onInviteAccount: (student: AdminUserDetail) => Promise<void>;
+  onDirectAddAccount?: (account: AdminUserDetail) => Promise<void>;
   onInviteByExactName: (rawName: string) => Promise<void>;
   onCancelInvite: (inv: ClassInvite) => Promise<void>;
   onCreateStudent: (payload: {
@@ -913,6 +931,7 @@ interface ClassStudentInvitePanelProps {
 }
 
 export function ClassStudentInvitePanel({
+  currentUserId,
   classroom,
   classInvites,
   allStudents,
@@ -921,13 +940,14 @@ export function ClassStudentInvitePanel({
   onReloadStudents,
   busyStudentIds,
   onInviteAccount,
+  onDirectAddAccount,
   onInviteByExactName,
   onCancelInvite,
   onCreateStudent,
 }: ClassStudentInvitePanelProps) {
   const [mode, setMode] = useState<'directory' | 'create'>('directory');
   const [search, setSearch] = useState('');
-  const [onlyAvailable, setOnlyAvailable] = useState(false);
+  const [filterMode, setFilterMode] = useState<'all' | 'available' | 'teachers'>('all');
   const [exactBusy, setExactBusy] = useState(false);
 
   // Create student state
@@ -949,13 +969,29 @@ export function ClassStudentInvitePanel({
     return map;
   }, [classInvites]);
 
+  const visibleDirectory = useMemo(
+    () =>
+      allStudents.filter(
+        (s) => s.id !== classroom.teacherUid && (!currentUserId || s.id !== currentUserId),
+      ),
+    [allStudents, classroom.teacherUid, currentUserId],
+  );
+
+  const teacherCount = useMemo(
+    () => visibleDirectory.filter((s) => s.role === 'lehrer').length,
+    [visibleDirectory],
+  );
+
+  const effectiveFilter = filterMode === 'teachers' && teacherCount === 0 ? 'all' : filterMode;
+
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLocaleLowerCase('de').replace(/^@+/, '');
-    return allStudents.filter((s) => {
-      if (s.id === classroom.teacherUid) return false;
-      if (onlyAvailable) {
+    return visibleDirectory.filter((s) => {
+      if (effectiveFilter === 'available') {
         const inv = inviteByUid.get(s.id);
         if (memberSet.has(s.id) || inv?.status === 'pending') return false;
+      } else if (effectiveFilter === 'teachers') {
+        if (s.role !== 'lehrer') return false;
       }
       if (!q) return true;
       return (
@@ -963,16 +999,15 @@ export function ClassStudentInvitePanel({
         s.username.toLocaleLowerCase('de').includes(q)
       );
     });
-  }, [allStudents, classroom.teacherUid, inviteByUid, memberSet, onlyAvailable, search]);
+  }, [visibleDirectory, inviteByUid, memberSet, effectiveFilter, search]);
 
   const availableCount = useMemo(
     () =>
-      allStudents.filter((s) => {
-        if (s.id === classroom.teacherUid) return false;
+      visibleDirectory.filter((s) => {
         if (memberSet.has(s.id)) return false;
         return inviteByUid.get(s.id)?.status !== 'pending';
       }).length,
-    [allStudents, classroom.teacherUid, inviteByUid, memberSet],
+    [visibleDirectory, inviteByUid, memberSet],
   );
 
   const handleExactInvite = async () => {
@@ -1021,12 +1056,12 @@ export function ClassStudentInvitePanel({
         <div className="flex items-center gap-2">
           <UserPlus className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
           <h4 className="font-display font-bold text-sm text-ink">
-            Schüler zu „{classroom.name}“ hinzufügen
+            Schüler &amp; Lehrkräfte zu „{classroom.name}“ hinzufügen
           </h4>
         </div>
 
         <GlassSegmentedControl
-          ariaLabel="Schüler hinzufügen"
+          ariaLabel="Mitglieder hinzufügen"
           size="xs"
           tone="light"
           value={mode}
@@ -1034,9 +1069,9 @@ export function ClassStudentInvitePanel({
           options={[
             {
               value: 'directory',
-              label: 'Alle Schüler einladen',
+              label: 'Alle einladen',
               icon: <Users className="w-3 h-3" aria-hidden="true" />,
-              badge: allStudents.length || undefined,
+              badge: visibleDirectory.length || undefined,
             },
             {
               value: 'create',
@@ -1050,7 +1085,7 @@ export function ClassStudentInvitePanel({
       {mode === 'directory' ? (
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center gap-2">
-            <label className="relative flex-1 min-w-[200px]">
+            <label className="relative flex-1 min-w-0 w-full sm:w-auto sm:min-w-[200px]">
               <Search
                 className="w-3.5 h-3.5 text-ink-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                 aria-hidden="true"
@@ -1066,20 +1101,23 @@ export function ClassStudentInvitePanel({
                     void handleExactInvite();
                   }
                 }}
-                placeholder="Alle Schüler durchsuchen (Name oder @Benutzername) …"
+                placeholder="Schüler oder Lehrkraft suchen (Name / @Benutzername) …"
                 className="w-full h-10 rounded-xl glass-well pl-9 pr-3.5 text-xs text-ink focus:outline-none focus:border-accent focus:bg-white transition-colors"
               />
             </label>
 
             <GlassSegmentedControl
-              ariaLabel="Schülerfilter"
+              ariaLabel="Kontenfilter"
               size="xs"
               tone="ink"
-              value={onlyAvailable ? 'available' : 'all'}
-              onChange={(val) => setOnlyAvailable(val === 'available')}
+              value={effectiveFilter}
+              onChange={(val) => setFilterMode(val)}
               options={[
-                {value: 'all', label: `Alle (${allStudents.length})`},
+                {value: 'all', label: `Alle (${visibleDirectory.length})`},
                 {value: 'available', label: `Einladbar (${availableCount})`},
+                ...(teacherCount > 0
+                  ? [{value: 'teachers' as const, label: `Lehrer (${teacherCount})`}]
+                  : []),
               ]}
             />
 
@@ -1108,14 +1146,14 @@ export function ClassStudentInvitePanel({
                 Erneut versuchen
               </button>
             </div>
-          ) : loadingStudents && allStudents.length === 0 ? (
+          ) : loadingStudents && visibleDirectory.length === 0 ? (
             <p className="text-xs text-ink-subtle py-5 text-center rounded-xl border border-border bg-canvas/60">
-              Alle Schülerkonten werden geladen …
+              Alle Konten werden geladen …
             </p>
-          ) : allStudents.length === 0 ? (
+          ) : visibleDirectory.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border-strong bg-canvas/60 px-4 py-5 text-center space-y-1.5">
               <p className="text-xs font-semibold text-ink">
-                Noch keine Schülerkonten vorhanden
+                Noch keine weiteren Konten vorhanden
               </p>
               <p className="text-[11px] text-ink-muted">
                 Lege direkt ein neues Schülerkonto für „{classroom.name}“ an.
@@ -1133,8 +1171,8 @@ export function ClassStudentInvitePanel({
             <div className="rounded-xl border border-border bg-canvas/60 px-4 py-4 flex flex-wrap items-center justify-between gap-3 text-xs">
               <span className="text-ink-muted">
                 {search.trim()
-                  ? `Kein Schülerkonto passt zu „${search.trim()}“.`
-                  : 'Alle registrierten Schüler sind bereits in dieser Klasse oder eingeladen.'}
+                  ? `Kein Konto passt zu „${search.trim()}“.`
+                  : 'Alle registrierten Konten sind bereits in dieser Klasse oder eingeladen.'}
               </span>
               {search.trim() && (
                 <button
@@ -1163,18 +1201,25 @@ export function ClassStudentInvitePanel({
                     className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs hover:bg-white/70 transition-colors"
                   >
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-baseline gap-x-1.5">
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                         <strong className="font-semibold text-ink">{student.displayName}</strong>
+                        {student.role === 'lehrer' && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-indigo-soft text-indigo-math border border-indigo-math/25 text-[10px] font-semibold">
+                            Lehrer
+                          </span>
+                        )}
                         <span className="font-mono text-[11px] text-ink-subtle">
                           @{student.username}
                         </span>
                       </div>
                       <span className="text-[11px] font-mono tabular-nums text-ink-subtle">
-                        {student.solved} gelöst · {student.points} Pkt · {student.streakDays}d Streak
+                        {student.role === 'lehrer'
+                          ? 'Erhält volle Verwaltungsrechte in der Klasse'
+                          : `${student.solved} gelöst · ${student.points} Pkt · ${student.streakDays}d Streak`}
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       {isMember ? (
                         <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-ok whitespace-nowrap">
                           <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1186,6 +1231,17 @@ export function ClassStudentInvitePanel({
                             <Clock className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>Eingeladen</span>
                           </span>
+                          {onDirectAddAccount && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void onDirectAddAccount(student)}
+                              title="Ohne Warten direkt in die Klasse aufnehmen"
+                              className="h-7 px-2 rounded-lg glass-control text-[11px] font-semibold text-indigo-math hover:text-ink disabled:opacity-50 whitespace-nowrap"
+                            >
+                              Direkt
+                            </button>
+                          )}
                           <button
                             type="button"
                             disabled={isBusy}
@@ -1202,6 +1258,18 @@ export function ClassStudentInvitePanel({
                               Abgelehnt
                             </span>
                           )}
+                          {onDirectAddAccount && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void onDirectAddAccount(student)}
+                              title="Ohne Warten direkt in die Klasse aufnehmen"
+                              className="h-8 px-2.5 rounded-lg glass-control disabled:opacity-60 text-[11px] font-semibold text-ink hover:text-indigo-math inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                            >
+                              <Plus className="w-3 h-3" aria-hidden="true" />
+                              <span>Direkt</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             disabled={isBusy}
@@ -1211,7 +1279,7 @@ export function ClassStudentInvitePanel({
                             <Send className="w-3 h-3" aria-hidden="true" />
                             <span>
                               {isBusy
-                                ? 'Lädt ein …'
+                                ? 'Lädt …'
                                 : isDeclined
                                   ? 'Erneut einladen'
                                   : 'Einladen'}
@@ -1227,8 +1295,9 @@ export function ClassStudentInvitePanel({
           )}
 
           <p className="text-[11px] text-ink-subtle">
-            Eingeladene Schülerinnen und Schüler sehen die Einladung direkt auf ihrer Startseite
-            und unter „Meine Klassen“.
+            Eingeladene Konten sehen die Einladung auf ihrer Startseite und unter „Meine Klassen“.
+            Über „Direkt“ werden sie sofort aufgenommen. Eingeladene Lehrkräfte erhalten
+            automatisch volle Verwaltungsrechte in der Klasse.
           </p>
         </div>
       ) : (

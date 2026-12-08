@@ -95,7 +95,7 @@ export function MistakeReviewView({onBackHome, onNotify}: MistakeReviewViewProps
 
   return (
     <div className="space-y-6">
-      <nav aria-label="Brotkrümelnavigation" className="flex items-center gap-2 text-xs text-ink-subtle">
+      <nav aria-label="Brotkrümelnavigation" className="flex flex-wrap items-center gap-2 text-xs text-ink-subtle">
         <button
           type="button"
           onClick={onBackHome}
@@ -159,8 +159,8 @@ export function MistakeReviewView({onBackHome, onNotify}: MistakeReviewViewProps
 
             return (
               <article key={key} className="atelier-card rounded-[22px] overflow-hidden">
-                <div className="px-5 py-3.5 border-b border-border/70 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs text-ink-muted">
+                <div className="px-4 sm:px-5 py-3.5 border-b border-border/70 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-muted min-w-0">
                     <span className="font-mono tabular-nums font-bold text-accent">
                       {String(idx + 1).padStart(2, '0')}
                     </span>
@@ -188,7 +188,7 @@ export function MistakeReviewView({onBackHome, onNotify}: MistakeReviewViewProps
                   )}
                 </div>
 
-                <div className="p-5 space-y-4">
+                <div className="p-4 sm:p-5 space-y-4">
                   {question.visual && <MathVisual spec={question.visual} />}
 
                   <div>
@@ -197,7 +197,7 @@ export function MistakeReviewView({onBackHome, onNotify}: MistakeReviewViewProps
                         {question.story}
                       </p>
                     )}
-                    <span className="inline-block font-mono text-lg sm:text-xl font-semibold text-indigo-math bg-indigo-soft rounded-xl px-3.5 py-2 leading-snug mb-2">
+                    <span className="inline-block max-w-full break-words font-mono text-lg sm:text-xl font-semibold text-indigo-math bg-indigo-soft rounded-xl px-3.5 py-2 leading-snug mb-2">
                       {question.expression}
                     </span>
                     <p className="text-sm text-ink-muted">{question.prompt}</p>

@@ -195,7 +195,7 @@ export function SolidExplorerView({
           <button
             type="button"
             onClick={() => onPracticeTopic(relatedTopic)}
-            className="rounded-xl glass-control hover:border-accent/45 px-3.5 py-2 text-xs font-semibold text-ink hover:text-accent transition-colors whitespace-nowrap shrink-0"
+            className="w-full sm:w-auto text-center rounded-xl glass-control hover:border-accent/45 px-3.5 py-2.5 sm:py-2 text-xs font-semibold text-ink hover:text-accent transition-colors whitespace-nowrap shrink-0"
           >
             Aufgaben zu „{relatedTopic}“ üben →
           </button>
@@ -440,7 +440,7 @@ export function SolidExplorerView({
                 {SOLID_ORDER.length} Modelle
               </span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 xl:grid-cols-7 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-7 gap-2">
               {SOLID_ORDER.map((kind) => {
                 const itemDef = SOLID_DEFINITIONS[kind];
                 const isActive = kind === solid;

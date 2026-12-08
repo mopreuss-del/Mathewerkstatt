@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  ArrowUpRight,
   Check,
   ClipboardCheck,
   Clock,
@@ -31,6 +32,7 @@ import type {ClassInvite, ClassTest, ClassTestSubmission, Classroom} from '../ty
 interface StudentClassesViewProps {
   onBackHome: () => void;
   onOpenAuth: () => void;
+  onOpenTeacherClass?: (classId: string) => void;
   onDataChanged: () => void;
   onNotify: (message: string) => void;
 }
@@ -53,6 +55,7 @@ function formatDateOnly(iso: string): string {
 export function StudentClassesView({
   onBackHome,
   onOpenAuth,
+  onOpenTeacherClass,
   onDataChanged,
   onNotify,
 }: StudentClassesViewProps) {
@@ -191,7 +194,13 @@ export function StudentClassesView({
       setError(res.error);
       return;
     }
-    onNotify(`Du bist jetzt Mitglied in „${inv.className}“.`);
+    if (user.role === 'lehrer' || user.role === 'admin') {
+      onNotify(
+        `Du bist jetzt als Lehrkraft in „${inv.className}“ und kannst sie im Lehrer-Panel verwalten.`,
+      );
+    } else {
+      onNotify(`Du bist jetzt Mitglied in „${inv.className}“.`);
+    }
     await loadAll();
     onDataChanged();
   };
@@ -418,47 +427,68 @@ export function StudentClassesView({
           <div className="space-y-4">
             {classes.map((cls) => {
               const clsTests = testsByClass[cls.id] ?? [];
+              const canManageClass =
+                (user.role === 'lehrer' || user.role === 'admin') && Boolean(onOpenTeacherClass);
               return (
                 <article
                   key={cls.id}
-                  className="atelier-card rounded-[22px] p-5 space-y-4"
+                  className="atelier-card rounded-[22px] p-4 sm:p-5 space-y-4"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <h3 className="font-display font-extrabold text-lg text-ink">{cls.name}</h3>
-                      <p className="text-xs text-ink-muted">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-display font-extrabold text-lg text-ink">{cls.name}</h3>
+                        {canManageClass && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-soft text-indigo-math border border-indigo-math/25 text-[10px] font-semibold whitespace-nowrap">
+                            Lehrkraft · volle Rechte
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-ink-muted mt-0.5">
                         Lehrkraft: {cls.teacherName} · {cls.memberUids.length} Mitglieder
                         {cls.description ? ` · ${cls.description}` : ''}
                       </p>
                     </div>
 
-                    {confirmLeaveId === cls.id ? (
-                      <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {canManageClass && onOpenTeacherClass && (
                         <button
                           type="button"
-                          onClick={() => void handleLeave(cls)}
-                          className="h-8 px-3 rounded-lg bg-coral-err text-white text-xs font-semibold"
+                          onClick={() => onOpenTeacherClass(cls.id)}
+                          className="h-8 px-3 rounded-lg bg-indigo-soft border border-indigo-math/25 text-indigo-math hover:bg-indigo-soft/80 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-colors"
                         >
-                          Wirklich verlassen?
+                          <span>Verwalten</span>
+                          <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
+                      )}
+                      {confirmLeaveId === cls.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleLeave(cls)}
+                            className="h-8 px-3 rounded-lg bg-coral-err text-white text-xs font-semibold whitespace-nowrap"
+                          >
+                            Wirklich verlassen?
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmLeaveId(null)}
+                            className="h-8 px-2.5 rounded-lg border border-border text-xs text-ink-muted whitespace-nowrap"
+                          >
+                            Abbrechen
+                          </button>
+                        </div>
+                      ) : (
                         <button
                           type="button"
-                          onClick={() => setConfirmLeaveId(null)}
-                          className="h-8 px-2.5 rounded-lg border border-border text-xs text-ink-muted"
+                          onClick={() => setConfirmLeaveId(cls.id)}
+                          className="h-8 px-3 rounded-lg glass-control text-xs font-medium text-ink-muted hover:text-coral-err hover:border-red-200 inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
                         >
-                          Abbrechen
+                          <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Verlassen</span>
                         </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmLeaveId(cls.id)}
-                        className="h-8 px-3 rounded-lg glass-control text-xs font-medium text-ink-muted hover:text-coral-err hover:border-red-200 inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
-                      >
-                        <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Verlassen</span>
-                      </button>
-                    )}
+                      )}
+                    </div>
                   </div>
 
                   {cls.notice && (

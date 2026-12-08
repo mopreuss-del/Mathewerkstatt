@@ -98,10 +98,22 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/classes/$(classId)).data;
     }
 
+    function isClassManager(classData) {
+      return isAdmin()
+        || (
+          isTeacher()
+          && (
+            classData.teacherUid == request.auth.uid
+            || request.auth.uid in classData.memberUids
+          )
+        );
+    }
+
     function isClassTeacher(classId) {
       return isCloudUser()
+        && isValidId(classId)
         && classExists(classId)
-        && (getClass(classId).teacherUid == request.auth.uid || isAdmin());
+        && isClassManager(getClass(classId));
     }
 
     function isClassMember(classId) {
@@ -460,8 +472,8 @@ service cloud.firestore {
     match /users/{userId} {
       // Single-doc get allowed for owner, admin, or teacher (exact lookup via hashed nameClaim or class roster)
       allow get: if isCloudUser() && isValidId(userId) && (isOwner(userId) || isTeacher());
-      // Admins can list all users; teachers can strictly list student accounts for class invitations
-      allow list: if isAdmin() || (isTeacher() && resource.data.role == 'schueler');
+      // Admins can list all users; teachers can strictly list student and teacher accounts for class invitations (no email PII stored)
+      allow list: if isAdmin() || (isTeacher() && resource.data.role in ['schueler', 'lehrer']);
 
       allow create: if isCloudUser()
         && isValidId(userId)
@@ -687,9 +699,9 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action 1: Class teacher or Admin updates details / notice / removes students
+          // Action 1: Class teacher (creator or enrolled co-teacher) or Admin updates details / notice / roster
           (
-            (existing().teacherUid == request.auth.uid || isAdmin())
+            isClassManager(existing())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'name',
               'description',
@@ -724,7 +736,7 @@ service cloud.firestore {
 
       allow delete: if isCloudUser()
         && isValidId(classId)
-        && (existing().teacherUid == request.auth.uid || isAdmin());
+        && isClassManager(existing());
 
       // === /classes/{classId}/tests/{testId} (Master Gate Subcollection) ===
       match /tests/{testId} {
@@ -816,6 +828,7 @@ service cloud.firestore {
         && (
           existing().studentUid == request.auth.uid
           || existing().teacherUid == request.auth.uid
+          || isClassTeacher(existing().classId)
           || isAdmin()
         );
 
@@ -823,6 +836,17 @@ service cloud.firestore {
         && (
           resource.data.studentUid == request.auth.uid
           || resource.data.teacherUid == request.auth.uid
+          || (
+            isTeacher()
+            && resource.data.classId is string
+            && resource.data.classId.size() >= 1
+            && resource.data.classId.size() <= 128
+            && classExists(resource.data.classId)
+            && (
+              getClass(resource.data.classId).teacherUid == request.auth.uid
+              || request.auth.uid in getClass(resource.data.classId).memberUids
+            )
+          )
           || isAdmin()
         );
 
@@ -859,9 +883,13 @@ service cloud.firestore {
             )
           )
           ||
-          // Action 2: Class teacher or Admin re-sends invitation after decline or removal
+          // Action 2: Class teacher (creator or enrolled co-teacher) or Admin re-sends invitation after decline or removal
           (
-            (existing().teacherUid == request.auth.uid || isAdmin())
+            (
+              (isTeacher() && existing().teacherUid == request.auth.uid)
+              || isClassTeacher(existing().classId)
+              || isAdmin()
+            )
             && existing().status in ['declined', 'accepted']
             && incoming().status == 'pending'
             && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -877,7 +905,11 @@ service cloud.firestore {
 
       allow delete: if isCloudUser()
         && isValidId(inviteId)
-        && (existing().teacherUid == request.auth.uid || isAdmin());
+        && (
+          (isTeacher() && existing().teacherUid == request.auth.uid)
+          || isClassTeacher(existing().classId)
+          || isAdmin()
+        );
     }
 
     // === /settings/{settingId} ===

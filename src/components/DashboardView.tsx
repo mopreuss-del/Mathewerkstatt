@@ -94,13 +94,15 @@ export function DashboardView({
     <div className="space-y-7">
       {/* Editorial Welcome Header */}
       <section className="flex items-center justify-between gap-6 pt-1">
-        <div>
-          <div className="flex items-center gap-2 text-xs text-ink-subtle mb-2.5">
-            <span>{isAuthenticated && user ? `Hallo, ${user.displayName}` : 'Dein Lernraum'}</span>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-xs text-ink-subtle mb-2">
+            <span className="truncate">
+              {isAuthenticated && user ? `Hallo, ${user.displayName}` : 'Dein Lernraum'}
+            </span>
             <span aria-hidden="true">›</span>
-            <span className="font-medium text-ink-muted">Mathematik</span>
+            <span className="font-medium text-ink-muted shrink-0">Mathematik</span>
           </div>
-          <h1 className="font-display font-extrabold text-3xl sm:text-[34px] leading-[1.12] tracking-tight text-ink mb-2">
+          <h1 className="font-display font-extrabold text-[26px] sm:text-[34px] leading-[1.12] tracking-tight text-ink mb-2">
             Mathe, Schritt für Schritt.
           </h1>
           <p className="text-sm text-ink-muted max-w-lg leading-relaxed">
@@ -287,23 +289,23 @@ export function DashboardView({
       )}
 
       {/* Primary Focal Anchor: Dynamic Continue Learning */}
-      <article className="relative overflow-hidden rounded-[24px] glass-hero p-6 sm:p-7">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 pb-8">
-          <div className="relative z-10 max-w-md">
-            <span className="text-[11px] font-semibold tracking-wider text-indigo-math uppercase block mb-2.5">
+      <article className="relative overflow-hidden rounded-[22px] sm:rounded-[24px] glass-hero p-5 sm:p-7">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 pb-6 sm:pb-8">
+          <div className="relative z-10 min-w-0 max-w-md">
+            <span className="text-[11px] font-semibold tracking-wider text-indigo-math uppercase block mb-2">
               {progress.lastTopic ? `Zuletzt geübt · ${continueCategory}` : `Empfohlen · ${continueCategory}`}
             </span>
-            <h2 className="font-display font-extrabold text-2xl tracking-tight text-ink mb-1.5">
+            <h2 className="font-display font-extrabold text-xl sm:text-2xl tracking-tight text-ink mb-1.5">
               {continueItem}
             </h2>
             <p className="text-sm text-ink-muted mb-5">
               {continueCategory} · {continueTotal} Aufgaben
             </p>
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-col min-[420px]:flex-row min-[420px]:flex-wrap items-stretch min-[420px]:items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => onSelectTopic(continueCategory, continueItem)}
-                className="inline-flex items-center gap-2.5 bg-ink text-white hover:bg-ink/90 active:scale-[0.985] transition-all duration-150 hover:-translate-y-0.5 rounded-xl px-4 py-2.5 text-xs font-semibold whitespace-nowrap shadow-sm cursor-pointer"
+                className="inline-flex items-center justify-center gap-2.5 min-h-[42px] sm:min-h-0 bg-ink text-white hover:bg-ink/90 active:scale-[0.985] transition-all duration-150 hover:-translate-y-0.5 rounded-xl px-4 py-2.5 text-xs font-semibold whitespace-nowrap shadow-sm cursor-pointer"
               >
                 <span>{progress.lastTopic ? 'Weiter üben' : 'Jetzt starten'}</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -312,7 +314,7 @@ export function DashboardView({
               <button
                 type="button"
                 onClick={onStartTeamQuiz}
-                className="inline-flex items-center gap-2 glass-control text-ink rounded-xl px-3.5 py-2.5 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 min-h-[42px] sm:min-h-0 glass-control text-ink rounded-xl px-3.5 py-2.5 text-xs font-semibold whitespace-nowrap cursor-pointer"
               >
                 <Trophy className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
                 <span>Teamquiz (Klasse)</span>
@@ -415,7 +417,7 @@ export function DashboardView({
             </h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="w-full sm:w-auto min-w-0 flex flex-wrap items-center justify-between sm:justify-end gap-2">
             <GlassSegmentedControl<DashboardTab>
               ariaLabel="Themenfilter"
               value={activeTab}
@@ -440,7 +442,7 @@ export function DashboardView({
             <button
               type="button"
               onClick={onFocusSearch}
-              className="text-xs font-semibold text-accent hover:text-accent-hover transition-colors inline-flex items-center gap-1 whitespace-nowrap px-2 py-1"
+              className="text-xs font-semibold text-accent hover:text-accent-hover transition-colors inline-flex items-center gap-1 whitespace-nowrap px-2 py-1 shrink-0"
             >
               <span>Suche</span>
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -450,7 +452,7 @@ export function DashboardView({
 
         {activeTab === 'all' &&
           (visibleGroups.length > 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 min-[480px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-2 gap-3">
               {visibleGroups.map((group) => {
                 const style = TINT_STYLES[group.tint];
                 const savedItemsProgress = group.items.reduce(
@@ -520,7 +522,7 @@ export function DashboardView({
 
         {activeTab === 'bookmarked' &&
           (bookmarkedTopics.length > 0 ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-2 gap-3">
               {bookmarkedTopics.map((entry) => {
                 const style = TINT_STYLES[entry.tint];
                 return (

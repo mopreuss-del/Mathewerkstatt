@@ -15,6 +15,8 @@ const FORMULAS = [
   {label: 'Dreieckfläche', formula: 'A = g · h / 2'},
   {label: 'Trapezfläche', formula: 'A = (a + c) · h / 2'},
   {label: 'Kreisumfang & -fläche', formula: 'U = 2πr  ·  A = πr²'},
+  {label: 'Würfel – Oberfläche', formula: 'O = 6 · a²'},
+  {label: 'Quader – Oberfläche', formula: 'O = 2 · (ab + ah + bh)'},
   {label: 'Prozentwert', formula: 'W = G · p / 100'},
   {label: 'Satz des Pythagoras', formula: 'a² + b² = c²'},
 ];
@@ -54,13 +56,13 @@ export function ToolModals({activeModal, onClose}: ToolModalsProps) {
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 glass-backdrop grid place-items-center p-4"
+      className="fixed inset-0 z-50 glass-backdrop flex items-center justify-center overflow-y-auto p-3 sm:p-4"
     >
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="toolModalTitle"
-        className="w-full max-w-lg glass-modal rounded-[24px] p-6"
+        className="w-full max-w-lg max-h-[90dvh] my-auto overflow-y-auto editorial-scroll glass-modal rounded-[22px] sm:rounded-[24px] p-4 sm:p-6"
       >
         <div className="flex items-start justify-between gap-4 mb-5">
           <div className="flex items-center gap-3">

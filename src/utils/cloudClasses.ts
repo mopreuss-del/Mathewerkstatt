@@ -237,13 +237,36 @@ export async function cloudListTeacherClasses(
   includeAllAsAdmin = false,
 ): Promise<CloudAuthResult<{classes: Classroom[]}>> {
   try {
-    const q = includeAllAsAdmin
-      ? query(collection(db, 'classes'), limit(150))
-      : query(collection(db, 'classes'), where('teacherUid', '==', teacherUid), limit(80));
-    const snap = await getDocs(q);
-    const classes = snap.docs
-      .map((d) => rawToClassroom(d.data() as Record<string, unknown>, d.id))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    if (includeAllAsAdmin) {
+      const snap = await getDocs(query(collection(db, 'classes'), limit(150)));
+      const classes = snap.docs
+        .map((d) => rawToClassroom(d.data() as Record<string, unknown>, d.id))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      return {ok: true, classes};
+    }
+
+    const [ownedSnap, joinedSnap] = await Promise.all([
+      getDocs(query(collection(db, 'classes'), where('teacherUid', '==', teacherUid), limit(80))),
+      getDocs(
+        query(
+          collection(db, 'classes'),
+          where('memberUids', 'array-contains', teacherUid),
+          limit(80),
+        ),
+      ),
+    ]);
+    const byId = new Map<string, Classroom>();
+    for (const d of ownedSnap.docs) {
+      const cls = rawToClassroom(d.data() as Record<string, unknown>, d.id);
+      byId.set(cls.id, cls);
+    }
+    for (const d of joinedSnap.docs) {
+      const cls = rawToClassroom(d.data() as Record<string, unknown>, d.id);
+      byId.set(cls.id, cls);
+    }
+    const classes = Array.from(byId.values()).sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt),
+    );
     return {ok: true, classes};
   } catch (error) {
     return mapFirebaseAuthError(error);
@@ -346,20 +369,32 @@ export async function cloudUpdateClassroom(
 
 export async function cloudDeleteClassroom(
   classroom: Classroom,
+  actorUid?: string,
 ): Promise<CloudAuthResult> {
   try {
-    // Delete invites belonging to this class
-    const invQ = query(
-      collection(db, 'classInvites'),
-      where('teacherUid', '==', classroom.teacherUid),
-      limit(300),
-    );
-    const invSnap = await getDocs(invQ);
     const batch = writeBatch(db);
-    for (const d of invSnap.docs) {
-      if ((d.data() as Record<string, unknown>).classId === classroom.id) {
-        batch.delete(d.ref);
+    // Delete invites belonging to this class (primary teacher uses teacherUid index; co-teacher/admin queries classId)
+    const invQ =
+      actorUid && classroom.teacherUid === actorUid
+        ? query(
+            collection(db, 'classInvites'),
+            where('teacherUid', '==', classroom.teacherUid),
+            limit(300),
+          )
+        : query(
+            collection(db, 'classInvites'),
+            where('classId', '==', classroom.id),
+            limit(200),
+          );
+    try {
+      const invSnap = await getDocs(invQ);
+      for (const d of invSnap.docs) {
+        if ((d.data() as Record<string, unknown>).classId === classroom.id) {
+          batch.delete(d.ref);
+        }
       }
+    } catch {
+      // Proceed with class & test deletion even if invite list query is denied or empty
     }
 
     // Delete tests & their submissions inside this class
@@ -448,19 +483,45 @@ export async function cloudLookupUserByName(
 export async function cloudListClassInvitesForTeacher(
   teacherUid: string,
   includeAllAsAdmin = false,
+  coTeacherClassIds: string[] = [],
 ): Promise<CloudAuthResult<{invites: ClassInvite[]}>> {
   try {
-    const q = includeAllAsAdmin
-      ? query(collection(db, 'classInvites'), limit(300))
-      : query(
-          collection(db, 'classInvites'),
-          where('teacherUid', '==', teacherUid),
-          limit(250),
-        );
-    const snap = await getDocs(q);
-    const invites = snap.docs
-      .map((d) => rawToInvite(d.data() as Record<string, unknown>, d.id))
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    if (includeAllAsAdmin) {
+      const snap = await getDocs(query(collection(db, 'classInvites'), limit(300)));
+      const invites = snap.docs
+        .map((d) => rawToInvite(d.data() as Record<string, unknown>, d.id))
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      return {ok: true, invites};
+    }
+
+    const uniqueCoIds = Array.from(new Set(coTeacherClassIds.filter(Boolean))).slice(0, 40);
+    const [ownSnap, ...coSnaps] = await Promise.all([
+      getDocs(
+        query(collection(db, 'classInvites'), where('teacherUid', '==', teacherUid), limit(250)),
+      ),
+      ...uniqueCoIds.map((cid) =>
+        getDocs(
+          query(collection(db, 'classInvites'), where('classId', '==', cid), limit(150)),
+        ).catch(() => null),
+      ),
+    ]);
+
+    const byId = new Map<string, ClassInvite>();
+    for (const d of ownSnap.docs) {
+      const inv = rawToInvite(d.data() as Record<string, unknown>, d.id);
+      byId.set(inv.id, inv);
+    }
+    for (const snap of coSnaps) {
+      if (!snap) continue;
+      for (const d of snap.docs) {
+        const inv = rawToInvite(d.data() as Record<string, unknown>, d.id);
+        byId.set(inv.id, inv);
+      }
+    }
+
+    const invites = Array.from(byId.values()).sort((a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt),
+    );
     return {ok: true, invites};
   } catch (error) {
     return mapFirebaseAuthError(error);
@@ -470,9 +531,10 @@ export async function cloudListClassInvitesForTeacher(
 export async function cloudInviteStudentByAccount(
   classroom: Classroom,
   student: Pick<AdminUserDetail, 'id' | 'username' | 'displayName'>,
+  inviterName?: string,
 ): Promise<CloudAuthResult<{invite: ClassInvite}>> {
   if (student.id === classroom.teacherUid) {
-    return {ok: false, error: 'Du bist bereits die Lehrkraft dieser Klasse.'};
+    return {ok: false, error: 'Diese Person ist bereits die Haupt-Lehrkraft dieser Klasse.'};
   }
   if (classroom.memberUids.includes(student.id)) {
     return {
@@ -481,9 +543,10 @@ export async function cloudInviteStudentByAccount(
     };
   }
   if (classroom.memberUids.length >= 80) {
-    return {ok: false, error: 'Die maximale Klassengröße (80 Lernende) ist erreicht.'};
+    return {ok: false, error: 'Die maximale Klassengröße (80 Mitglieder) ist erreicht.'};
   }
 
+  const senderName = (inviterName || classroom.teacherName).trim().slice(0, 40) || 'Lehrkraft';
   const inviteId = `${classroom.id}_${student.id}`;
   const inviteRef = doc(db, 'classInvites', inviteId);
   try {
@@ -500,7 +563,7 @@ export async function cloudInviteStudentByAccount(
       await updateDoc(inviteRef, {
         status: 'pending',
         className: classroom.name.slice(0, 60),
-        teacherName: classroom.teacherName.slice(0, 40),
+        teacherName: senderName,
         studentUsername: student.username.slice(0, 24),
         studentDisplayName: student.displayName.slice(0, 32),
         updatedAt: serverTimestamp(),
@@ -511,7 +574,7 @@ export async function cloudInviteStudentByAccount(
           ...existing,
           status: 'pending',
           className: classroom.name,
-          teacherName: classroom.teacherName,
+          teacherName: senderName,
           studentUsername: student.username,
           studentDisplayName: student.displayName,
           updatedAt: nowIso,
@@ -524,7 +587,7 @@ export async function cloudInviteStudentByAccount(
       classId: classroom.id,
       className: classroom.name.slice(0, 60),
       teacherUid: classroom.teacherUid,
-      teacherName: classroom.teacherName.slice(0, 40),
+      teacherName: senderName,
       studentUid: student.id,
       studentUsername: student.username.slice(0, 24),
       studentDisplayName: student.displayName.slice(0, 32),
@@ -540,7 +603,7 @@ export async function cloudInviteStudentByAccount(
         classId: classroom.id,
         className: classroom.name,
         teacherUid: classroom.teacherUid,
-        teacherName: classroom.teacherName,
+        teacherName: senderName,
         studentUid: student.id,
         studentUsername: student.username,
         studentDisplayName: student.displayName,
@@ -557,10 +620,11 @@ export async function cloudInviteStudentByAccount(
 export async function cloudInviteStudentToClass(
   classroom: Classroom,
   nameOrUsername: string,
+  inviterName?: string,
 ): Promise<CloudAuthResult<{invite: ClassInvite}>> {
   const lookup = await cloudLookupUserByName(nameOrUsername);
   if (!lookup.ok) return lookup;
-  return cloudInviteStudentByAccount(classroom, lookup.account);
+  return cloudInviteStudentByAccount(classroom, lookup.account, inviterName);
 }
 
 export async function cloudAddStudentsToClass(
@@ -726,6 +790,7 @@ export async function cloudListClassTests(
 
 export async function cloudCreateClassTest(payload: {
   classroom: Classroom;
+  authorName?: string;
   title: string;
   description?: string;
   topics: TopicReference[];
@@ -734,6 +799,8 @@ export async function cloudCreateClassTest(payload: {
 }): Promise<CloudAuthResult<{test: ClassTest}>> {
   const cleanTitle = payload.title.trim().slice(0, 80);
   const cleanDesc = (payload.description || '').trim().slice(0, 280);
+  const cleanAuthor =
+    (payload.authorName || payload.classroom.teacherName).trim().slice(0, 40) || 'Lehrkraft';
   if (!cleanTitle) {
     return {ok: false, error: 'Bitte gib einen Titel für den Klassentest ein.'};
   }
@@ -758,7 +825,7 @@ export async function cloudCreateClassTest(payload: {
       classId: payload.classroom.id,
       className: payload.classroom.name.slice(0, 60),
       teacherUid: payload.classroom.teacherUid,
-      teacherName: payload.classroom.teacherName.slice(0, 40),
+      teacherName: cleanAuthor,
       title: cleanTitle,
       description: cleanDesc,
       topics: cleanTopics,
@@ -775,7 +842,7 @@ export async function cloudCreateClassTest(payload: {
         classId: payload.classroom.id,
         className: payload.classroom.name,
         teacherUid: payload.classroom.teacherUid,
-        teacherName: payload.classroom.teacherName,
+        teacherName: cleanAuthor,
         title: cleanTitle,
         description: cleanDesc,
         topics: cleanTopics,
@@ -785,6 +852,35 @@ export async function cloudCreateClassTest(payload: {
         createdAt: nowIso,
         updatedAt: nowIso,
       },
+    };
+  } catch (error) {
+    return mapFirebaseAuthError(error);
+  }
+}
+
+export async function cloudUpdateClassTest(
+  classId: string,
+  testId: string,
+  patch: {title?: string; description?: string; timeLimitMinutes?: number},
+): Promise<CloudAuthResult<{title: string; description: string; timeLimitMinutes: number}>> {
+  const cleanTitle = (patch.title ?? '').trim().slice(0, 80);
+  if (!cleanTitle) {
+    return {ok: false, error: 'Der Titel des Klassentests darf nicht leer sein.'};
+  }
+  const cleanDesc = (patch.description ?? '').trim().slice(0, 280);
+  const cleanTime = Math.max(0, Math.min(120, Math.trunc(patch.timeLimitMinutes ?? 0)));
+  try {
+    await updateDoc(doc(db, 'classes', classId, 'tests', testId), {
+      title: cleanTitle,
+      description: cleanDesc,
+      timeLimitMinutes: cleanTime,
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      ok: true,
+      title: cleanTitle,
+      description: cleanDesc,
+      timeLimitMinutes: cleanTime,
     };
   } catch (error) {
     return mapFirebaseAuthError(error);

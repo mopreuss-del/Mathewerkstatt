@@ -173,7 +173,7 @@
     },
     "Classroom": {
       "title": "Classroom",
-      "description": "A school class managed by a teacher with a bounded roster of accepted student UIDs.",
+      "description": "A school class managed by its primary teacher, any enrolled teacher member (role 'lehrer' in memberUids), and admins, with a bounded roster of accepted member UIDs.",
       "type": "object",
       "properties": {
         "id": {
@@ -208,7 +208,7 @@
         },
         "memberUids": {
           "type": "array",
-          "description": "Bounded list (max 80) of student UIDs currently enrolled in this class."
+          "description": "Bounded list (max 80) of enrolled student and co-teacher UIDs in this class. Members holding the 'lehrer' role receive full class management permissions."
         },
         "createdAt": {
           "type": "string",
@@ -233,7 +233,7 @@
     },
     "ClassInvite": {
       "title": "ClassInvite",
-      "description": "Invitation sent by a teacher to a student (looked up by username or displayName) to join a class. Keyed deterministically by classId_studentUid.",
+      "description": "Invitation sent by a class teacher (creator, enrolled co-teacher, or admin) to a student or co-teacher to join a class. Keyed deterministically by classId_studentUid.",
       "type": "object",
       "properties": {
         "id": {
